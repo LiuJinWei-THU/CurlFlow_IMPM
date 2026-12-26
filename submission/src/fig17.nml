@@ -1,7 +1,10 @@
-! Figure 17 trial parameters. The paper does not specify the exact forcing.
+! Figure 17 reproduction preset chosen in a forcing sensitivity study.
+! Same seeds, Gaussian and frame times as initial.nml. The paper does not
+! prescribe these Fourier coefficients, amplitudes or temporal frequencies.
 &experiment
   n=20, particles=26053, frames=150, point_seed=1701,
   frame_dt=0.041666666666666664, substeps=2, cfl=0.5, div_tol=1.0e-10,
-  peak=1.0, sigma=0.1, noise=0.30, force_seed=446,
+  peak=1.0, sigma=0.1, noise=3.0, force_seed=446, period_scale=12.0,
+  waves=6,3, 1,7, 6,-5, 4,-7, 7,2, 6,6, 8,-2, 2,8,
   save_all=.true.
 /

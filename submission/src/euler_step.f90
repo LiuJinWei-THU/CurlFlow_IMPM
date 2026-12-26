@@ -6,14 +6,15 @@ module euler_step
    use blue_noise, only: uniform
    implicit none
    private
-   public :: drive,init_drive,force_at,step_info,advance
+   public :: drive,init_drive,force_at,step_info,advance,default_waves,modes
 
    ! Reproducible choice of forcing, not the unpublished particle/force data.
    integer, parameter :: modes=8
    real(dp), parameter :: tau=2*acos(-1._dp)
-   integer, parameter :: wave(2,modes)=reshape([1,0, 0,1, 1,1, 1,-2, 2,1, 2,-2, 3,1, 1,3],[2,modes])
+   integer, parameter :: default_waves(2,modes)=reshape([1,0, 0,1, 1,1, 1,-2, 2,1, 2,-2, 3,1, 1,3],[2,modes])
    type :: drive
       real(dp) :: peak,sigma,phase(modes),omega(modes),vector(2,modes)
+      integer :: wave(2,modes)
    end type
 
    type :: step_info
@@ -21,22 +22,30 @@ module euler_step
       integer :: iterations,cfl_retries,box_retries
    end type
 contains
-   subroutine init_drive(f,peak,sigma,rms,seed)
+   subroutine init_drive(f,peak,sigma,rms,seed,waves)
       type(drive), intent(out) :: f
       real(dp), intent(in) :: peak,sigma,rms
       integer, intent(in) :: seed
-      integer :: k
+      integer, intent(in), optional :: waves(2,modes)
+      integer :: k,j
       integer(int64) :: state
       real(dp) :: perp(2)
       if (sigma<=0 .or. rms<0 .or. seed<1 .or. seed>=2147483647) error stop 'Invalid forcing'
       f%peak=peak
       f%sigma=sigma
+      f%wave=default_waves
+      if (present(waves)) f%wave=waves
       state=seed
       do k=1,modes
+         if (all(f%wave(:,k)==0)) error stop 'Zero wave vector'
+         do j=1,k-1
+            if (all(f%wave(:,j)==f%wave(:,k)) .or. all(f%wave(:,j)==-f%wave(:,k))) &
+               error stop 'Duplicate Fourier mode'
+         end do
          f%phase(k)=tau*uniform(state)
          f%omega(k)=tau/(1+2*uniform(state))
          if (uniform(state)<0.5_dp) f%omega(k)=-f%omega(k)
-         perp=[-wave(2,k),wave(1,k)]
+         perp=[-f%wave(2,k),f%wave(1,k)]
          f%vector(:,k)=rms*sqrt(2._dp/modes)*perp/norm2(perp)
       end do
    end subroutine
@@ -48,7 +57,7 @@ contains
       integer :: k
       a=[0._dp,f%peak*exp(-sum((x-0.5_dp)**2)/(2*f%sigma**2))]
       do k=1,modes
-         angle=tau*(wave(1,k)*x(1)+wave(2,k)*x(2))+f%phase(k)+f%omega(k)*t
+         angle=tau*(f%wave(1,k)*x(1)+f%wave(2,k)*x(2))+f%phase(k)+f%omega(k)*t
          a=a+f%vector(:,k)*cos(angle)
       end do
    end function

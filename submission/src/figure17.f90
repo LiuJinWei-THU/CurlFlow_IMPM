@@ -3,7 +3,7 @@
 program figure17
    use mac_grid, only: dp,mac_field,init_grid
    use blue_noise, only: seed_disk
-   use euler_step, only: drive,init_drive,advance,step_info
+   use euler_step, only: drive,init_drive,advance,step_info,default_waves,modes
    use ieee_arithmetic, only: ieee_is_finite
    implicit none
    type(mac_field) :: g
@@ -12,7 +12,10 @@ program figure17
    integer :: n=20,particles=26053,frames=150,substeps=2,point_seed=1701,force_seed=446
    real(dp) :: frame_dt=1._dp/24,cfl=0.5_dp,div_tol=1.e-10_dp,peak=1._dp,sigma=0.1_dp,noise=0.30_dp
    logical :: save_all=.true.
-   namelist /experiment/ n,particles,frames,substeps,frame_dt,cfl,div_tol,point_seed,force_seed,peak,sigma,noise,save_all
+   integer :: waves(2,modes)=default_waves
+   real(dp) :: period_scale=1._dp
+   namelist /experiment/ n,particles,frames,substeps,frame_dt,cfl,div_tol,point_seed,force_seed, &
+                         peak,sigma,noise,waves,period_scale,save_all
    character(1024) :: out_dir,config,message
    real(dp), allocatable :: x(:,:,:)
    real(dp) :: t,target,dt_max,radius,cv(2),energy
@@ -37,7 +40,10 @@ program figure17
    if (.not.all(ieee_is_finite([frame_dt,cfl,div_tol,peak,sigma,noise]))) error stop 'Non-finite input'
    if (frame_dt<=0 .or. cfl<=0 .or. cfl>1 .or. div_tol<=0) error stop 'Invalid time or solver limits'
    call init_grid(g,n,1._dp/n)
-   call init_drive(f,peak,sigma,noise,force_seed)
+   if (noise>0 .and. any(2*abs(waves)>=n)) error stop 'Choose forcing below the Nyquist limit'
+   call init_drive(f,peak,sigma,noise,force_seed,waves)
+   if (period_scale<=0 .or. .not.ieee_is_finite(period_scale)) error stop 'Invalid forcing period'
+   f%omega=f%omega/period_scale
    allocate(x(2,particles,2))
    call seed_disk(x(:,:,1),point_seed,radius)
    x(:,:,2)=x(:,:,1)
