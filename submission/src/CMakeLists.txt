@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.22)
+project(CurlFlow LANGUAGES Fortran)
+include(CTest)
+set(CMAKE_Fortran_STANDARD 2008)
+set(CMAKE_Fortran_STANDARD_REQUIRED ON)
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-Wall -Wextra -fimplicit-none
+    "$<$<CONFIG:Debug>:-fcheck=all;-ffpe-trap=invalid,zero,overflow;-fbacktrace>")
+elseif(WIN32 AND CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
+  # Let the solver run outside of the oneAPI developer prompt.
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_compile_options(/fp:precise /traceback /warn:all "$<$<CONFIG:Debug>:/check:bounds;/fpe:0>")
+endif()
+
+add_library(flow mac_grid.f90)
+if(BUILD_TESTING)
+  foreach(name projection)
+    add_executable(test_${name} ../tests/test_${name}.f90)
+    target_link_libraries(test_${name} PRIVATE flow)
+    add_test(NAME ${name} COMMAND test_${name})
+  endforeach()
+endif()
