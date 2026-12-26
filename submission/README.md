@@ -32,6 +32,27 @@ python src/demo.py results/fig17 demo/figure17.html
 - `density.png` 展示逐帧变异系数、空子格数量及首末帧计数分布。直方图采用对数纵轴，原始频数在 `histogram.csv` 中。
 - `demo/figure17.html` 默认停在末帧。点击“从头播放”回到第 1 帧，可拖动时间轴、切换速度或选中“标记空子格”。只有显示坐标量化至每分量 12 位，统计来自原始双精度坐标。
 
+### 用 ParaView 播放粒子和查看密度
+
+若已生成结果，在 ParaView 里选择 **File → Load State**，加载 `results/fig17/paraview/figure17.pvsm`。左侧为双线性组，右侧为 Curl-Flow 组，点击播放即可同步查看。两个视图保留相同的单位正方形坐标。若移动了整个目录，可在加载状态时将数据目录指定为新的 `paraview` 文件夹，或在新位置重新导出。
+
+在 `submission` 下用 ParaView 自带的 `pvpython` 运行以下命令。按本机安装位置修改第一行，普通 Python 环境无需额外安装 VTK。
+
+```powershell
+$pv = 'D:\Program Files\ParaView 6.1.1\bin\pvpython.exe'
+& $pv --disable-registry src/export_paraview.py results/fig17
+& $pv --disable-registry tests/test_paraview.py results/fig17
+```
+
+导出只读取 `frames.csv` 和 `positions.bin`，不运行求解器。重跑后同名文件会被覆盖。可选 `--data-only` 只生成数据，跳过状态文件，此时也跳过依赖状态文件的上述测试。也可直接用 **File → Open** 选择一个 `.pvd` 文件并点击 **Apply**。
+
+| 文件 | 在 ParaView 中查看 |
+|---|---|
+| `Bilinear.pvd`、`CurlFlow.pvd` | 各自引用每帧 `.vtu`。选择 Points，点大小建议 2–3。ParticleId 从 1 开始，同一编号对应相同的初始粒子。SubcellCount 为该粒子所在子格的粒子数。 |
+| `Density.pvd` | 每帧 `.vti` 是 60 × 60 的统计网格。选择 Surface，在 Cell Data 里切换 BilinearCount 和 CurlFlowCount。两组比较时使用相同色标范围。状态文件里该网格初始隐藏，查看时先隐藏当前视图的粒子。 |
+
+时间使用每个保存帧的实际模拟时间。完整配置导出 150 个时刻，约 160 MiB。只需四个展示帧时，可在求解前将 `save_all` 设为 `.false.`。复制数据时需将三个 PVD 和相对路径下的 `data/` 一起保留。此处显示的是被动示踪粒子与子格计数，现有轨迹文件不包含 MAC 压力和速度场。
+
 ### 其他平台
 
 以下是面向 GNU Fortran 的 CMake 命令。本次实测平台是 Windows + Intel ifx，未验证 GNU 构建。
@@ -108,3 +129,4 @@ python tests/study.py build/Release/figure17.exe results/study
 | [Intel oneAPI Fortran](https://www.intel.com/oneapi)、[Visual Studio 构建工具](https://visualstudio.microsoft.com/)、[CMake/CTest](https://cmake.org/) | 本机 ifx 2026.1.1、VS 2026 和 CMake 4.4.0 编译、链接和运行测试。核心数值方法只用 Fortran 及其内置模块。 |
 | [Python](https://www.python.org/) | 本机 3.13.9，标准库负责独立回读验证、批量调用和离线演示封装。 |
 | [NumPy](https://numpy.org/)、[Matplotlib](https://matplotlib.org/) | 本机 2.3.5、3.10.6，仅读取已生成的数值结果、复核统计及绘图。无中文字体时绘图自动改用英文。 |
+| [ParaView](https://www.paraview.org/) 和 [VTK](https://vtk.org/)（可选） | 本机 ParaView 6.1.1 的 pvpython 包含 Python 3.12.7、NumPy 1.26.4、VTK 9.6.2。用于导出 VTK XML 数据、保存视图和回读验证。 |
