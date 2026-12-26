@@ -25,5 +25,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME run_and_read COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_run.py" "$<TARGET_FILE:figure17>")
+    add_test(NAME figure17_target COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_run.py" "$<TARGET_FILE:figure17>"
+      "${CMAKE_CURRENT_SOURCE_DIR}/fig17.nml")
   endif()
 endif()
