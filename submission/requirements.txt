@@ -1,0 +1,3 @@
+# Postprocessing only. The Fortran solver has no Python dependencies.
+numpy>=1.23
+matplotlib>=3.7
