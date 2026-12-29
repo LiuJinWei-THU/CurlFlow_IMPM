@@ -1,62 +1,101 @@
 # Curl-Flow 图 9、17 和 19 复现 · 二维不可压 Euler 流
 
-三个 Fortran 入口共用编译命令，各自输出到独立目录。图 9 使用冻结的圆盘绕流速度场，图 17 求解有外力的封闭方腔流，图 19 第一排求解恒定来流下的动态圆盘绕流。
+三个 Fortran 入口共用编译命令。图 9 使用冻结的圆盘绕流场，图 17 求解有外力的封闭方腔流，图 19 在恒定水平来流下计算圆盘和双锯齿绕流，包含被动示踪与 FLIP 两种输运方式。
 
-## 图 19 第一排 · 固定圆盘的动态风洞
+## 图 19 · 动态风洞中的圆盘和双锯齿绕流
 
-### 计算与动画
+### 复现实验与输出位置
 
-在 `submission` 中执行。Windows 构建需要 CMake 3.22+、Intel oneAPI Fortran 和 Visual Studio x64 C++ 构建工具。计算只需要 Fortran，动画另需 Python 依赖。默认输出约 0.7 GB 原始粒子数据，两份视频合计约 160 MB，请预留本地空间。重跑时请为需保留的试验另选目录。
+依据 Chang 等人的 [Curl-Flow](https://doi.org/10.1145/3550454.3555498) 第 3、4.2.3、6.1 节和图 19。每行从左向右依次为 60 × 20 双线性、60 × 20 Curl-Flow、180 × 60 双线性、180 × 60 Curl-Flow。程序一次运行同一网格上的两组粒子。
+
+| 论文行号 | 粒子 | 障碍物 | 输入 | 输出目录 |
+|---|---|---|---|---|
+| 1 | 被动 | 圆盘 | [fig19.nml](src/fig19.nml) | `results/fig19` |
+| 2 | 被动 | 双锯齿 | [fig19_jagged.nml](src/fig19_jagged.nml) | `results/fig19/jagged` |
+| 3 | FLIP | 圆盘 | [fig19_flip_disk.nml](src/fig19_flip_disk.nml) | `results/fig19/flip_disk` |
+| 4 | FLIP | 双锯齿 | [fig19_flip_jagged.nml](src/fig19_flip_jagged.nml) | `results/fig19/flip_jagged` |
+
+在 `submission` 下用 PowerShell 运行。Windows 构建需要 CMake 3.22+、Intel oneAPI Fortran 和 Visual Studio x64 C++ 构建工具。计算只需 Fortran，绘图和完整数据核查另用 Python。四行默认原始粒子文件合计约 2.46 GB，含视频建议预留 4 GB 以上。脚本重写指定目录内的同名输出。若只需补齐已有的圆盘被动算例，去掉循环列表中的第一项即可。
 
 ```powershell
 .\src\build.cmd Release
-New-Item -ItemType Directory -Force -Path results/fig19/coarse,results/fig19/fine | Out-Null
-.\build\Release\figure19.exe results/fig19/coarse src/fig19.nml 20
-.\build\Release\figure19.exe results/fig19/fine   src/fig19.nml 60
+if ($LASTEXITCODE) { throw 'Build or tests failed' }
 python -m pip install -r requirements-fig19.txt
-python src/render19.py results/fig19
+$root = 'results/fig19'
+foreach ($item in 'disk','jagged','flip_disk','flip_jagged') {
+    $dir = if ($item -eq 'disk') { $root } else { "$root/$item" }
+    $cfg = if ($item -eq 'disk') { 'src/fig19.nml' } else { "src/fig19_$item.nml" }
+    foreach ($ny in 20,60) {
+        $mesh = if ($ny -eq 20) { 'coarse' } else { 'fine' }
+        New-Item -ItemType Directory -Force -Path "$dir/$mesh" | Out-Null
+        .\build\Release\figure19.exe "$dir/$mesh" $cfg $ny
+        if ($LASTEXITCODE) { throw "Simulation failed in $dir/$mesh" }
+    }
+    python src/render19.py $dir
+    if ($LASTEXITCODE) { throw "Rendering failed in $dir" }
+}
+python src/render19_full.py $root
 python tests/test_render19.py
+python tests/check_figure19.py $root
 ```
 
-参数顺序为已存在的输出目录、可选配置文件和可选横截面格数 `ny`。第三个参数覆盖 [fig19.nml](src/fig19.nml) 内的 `ny`，流向取 `nx = 3 ny`。两档网格使用相同配置文件。旧算例入口无需修改。
+仅重跑第二行时，可以把循环列表改为 `'jagged'`，并仅执行循环内的分组渲染。总览渲染和全量数据核查需要四行数据齐全。单个算例的命令例如 `.\build\Release\figure19.exe results/fig19/jagged/fine src/fig19_jagged.nml 60`，第三个参数覆盖配置内的 `ny`，流向格数为 `nx = 3 ny`。旧版只含圆盘的首行数据也可直接读取。
 
-- `figure19.mp4` 是 1920 × 1080、24 fps 的 H.264 动画。上粗下细，左侧双线性，右侧 Curl-Flow。横向坐标覆盖整个通道，黑点为累计撞停的粒子。361 帧后停留 1 秒。可用 `--fps 12 --hold 2` 调慢播放。
-- `figure19.png` 给出全域四组对照。`figure19_row.png` 按论文第一排顺序排列，在相同尺度下显示约 0.29 ≤ x/H ≤ 2.31。`summary.csv` 记录所选帧四组的统计量。默认选末帧，用 `--still-only --frame 181` 只重做第 181 帧图片及对应统计，不改视频。
-- 为 PPT 另存较小的 720p 文件可用以下命令。若需保留旧版，请更换输出文件名。
+- 每行目录中的 `figure19.png` 和 `figure19.mp4` 显示完整风洞。上粗下细，左侧双线性，右侧 Curl-Flow，深色点为撞停粒子。`figure19_row.png` 是论文顺序的横排四联图，`summary.csv` 记录所选帧四组统计。
+- 根输出目录中的 `figure19_full.png` 是 3840 × 2160 的四行四列快照，`figure19_full.mp4` 为同步动画，`summary_all.csv` 列出 16 个面板的统计。总览用相同的 2H × H 窗口，圆盘和锯齿分别从 x/H ≈ 0.29 和 0.50 开始。不同网格的 FLIP 粒子密度不同，粗网格显示点适当放大。同档网格的两种方法使用相同点径，未平滑或补画缺粒区域。
+- 动画以 1920 × 1080、24 fps、H.264 编码，输出 361 个计算帧后停留 1 秒。两个绘图入口都支持 `--fps 12 --hold 2` 调慢播放，`--still-only --frame 181` 仅重写静帧和对应统计。默认静帧为第 361 帧。
+- 如需更小的 PPT 视频，以下命令为分组图保留 720p，总览保留 1080p。`-n` 会跳过已有目标文件。需要重做时请另选文件名。
 
 ```powershell
 $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
-& $ff -nostdin -i results/fig19/figure19.mp4 -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset medium -crf 20 -maxrate 12M -bufsize 18M -pix_fmt yuv420p -movflags +faststart -an -n results/fig19/figure19_presentation.mp4
+foreach ($dir in 'results/fig19','results/fig19/jagged','results/fig19/flip_disk','results/fig19/flip_jagged') {
+    & $ff -nostdin -i "$dir/figure19.mp4" -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset medium -crf 20 -maxrate 12M -bufsize 18M -pix_fmt yuv420p -movflags +faststart -an -n "$dir/figure19_presentation.mp4"
+}
+& $ff -nostdin -i results/fig19/figure19_full.mp4 -vf "scale=1920:1080:flags=lanczos" -c:v libx264 -preset medium -crf 23 -maxrate 17M -bufsize 23M -pix_fmt yuv420p -movflags +faststart -an -n results/fig19/figure19_full_presentation.mp4
 ```
 
-### 算例设置与离散方法
+### 几何与边界条件
 
-依据 Chang 等人的 [Curl-Flow](https://doi.org/10.1145/3550454.3555498) 第 3、4.2.3、6.1 节和图 19 第一排。论文给出动态水平过流、静止圆盘、两档网格和碰壁停止规则。圆盘位置与直径按未裁剪原图估读。以下来流大小、边界细节、采样密度、步长和输出时刻为本次选取的复现参数。实验限于被动粒子，不含锯齿障碍物和 FLIP。
+论文给出两种障碍、两档分辨率、插值对照、动态水平过流及碰壁停留规则。障碍物的位置和尺寸按原图比例估读。计算时长、速度量级、端部条件、采样参数及 FLIP 传递权重是本次复现选取的数值设置。
 
-1. 计算域为 [0, 3] × [0, 1]，H = 1，圆心 (0.63, 0.42)，半径 0.30。左右端给定水平速度 U = 1，上下壁及圆盘不可穿透、自由滑移。不叠加外力或入口扰动。均匀初场做一次切割单元压力投影。
-2. 每档网格只计算一套动态面速度。[tunnel_flow.f90](src/tunnel_flow.f90) 在每个流体子步用 RK3 和双线性插值回溯网格速度。回溯路径碰壁时截至首次交点。面心位于固体内且面部分开放时，从开放段中点回溯，把位移用于原 MAC 采样点。随后重施外边界条件，按开口率组装本步通量右端，求压并修正速度。固定几何允许带状 Cholesky 分解复用，左下角压力固定为零。求解变量为 Δt p/(ρh)，开口率只加权通量和系数。
-3. 更新双线性组的自由滑移补样。Curl-Flow 组从下壁 ψ = 0 向上逐列累积开放面通量，上壁 ψ = UH，固体常数由本步扫描恢复。使用二次 B 样条、壁面附近一格内的式（13）加法修正及解析旋转梯度。两组用同一子步的投影场做 RK3 粒子推进。粒子位移弦首次与切割折线相交即停留在接触点，右端出流后移除。
-4. 默认种子 190217，密度每单位面积 22,500 个粒子。在通道和长 UT 的上游延伸区同时生成蓝噪声，按解析圆排除内部粒子。上游点按 −x/U 到达入口，只推进该步余下时间。改变总时长会改变这块采样区，比较时保持总时长和采样参数相同。内部不补种，不投回。每组初始 61,150 个粒子，末帧累计释放 263,649 个。
-5. 输出间隔 0.025，tU/H 从 0 至 9。根据旧场最大速度分量限制 Δt max(|u|, |v|)/h ≤ 0.50，每次将剩余帧间隔等分至满足限制。粗、细网格分别推进 1,090 和 3,602 个子步，每步一次压力投影。
+1. 风洞为 [0, 3] × [0, 1]，H = 1，左右端给定水平速度 U = 1，上下壁和静止障碍不可穿透、自由滑移。初始水平匀速，不叠加外力或入口扰动。圆盘中心 (0.63, 0.42)，半径 0.30。
+2. [jagged_geometry.f90](src/jagged_geometry.f90) 在通道中部放置两条各含三个 V 形齿的折带。上条上缘的七个顶点由 xₖ = 0.924 + 0.179k，yₖ = 0.842 − 0.28(k mod 2) 给出，k = 0…6。下缘竖直下移 0.14，整条再向下平移 0.30 得第二条。各端以竖直边闭合。这里的宽度和间隙按竖直方向定义。
+3. [disk_grid.f90](src/disk_grid.f90) 在网格节点采样有符号距离，沿网格边线性求零点，得到开放面比例和单元内切割线段。两档网格由同一解析几何离散，分别得到 208、668 段锯齿边。最近点、碰撞、绘图均使用同一套切割折线。按流体所在侧确定法向，端点用相邻边的外法向角平分线判别内外。一个时间步跨过齿尖时，即使终点回到流体内也检测首次交点。
 
-### 数据与复核
+### 离散求解与粒子输运
 
-`coarse` 和 `fine` 各保存实际使用的 `settings.nml`、`settings.csv`、圆盘折线 `segments.csv` 以及以下文件。
+- **压力投影**。初始场和每个流体子步各做一次切割单元投影。在 [tunnel_flow.f90](src/tunnel_flow.f90) 中以开口率加权通量和系数，右端随流场重建。左下角压力固定为零，几何不动时复用带状 Cholesky 分解。未知量是 Δt p/(ρh)，部分开口面用完整压力差修正速度。
+- **轨迹插值**。双线性组先对固体内缺失的 MAC 面样本作自由滑移外推。Curl-Flow 组取下壁 ψ = 0，向上逐列累积开放面通量，上壁 ψ = UH。上下两条固壁各有自己的常数 ψ₁、ψ₂，中间通道流量为 ψ₁ − ψ₂。每个子步在 x/H = 1 截面独立核对该差值与开口通量。对二次 B 样条插值，在距壁 h 内按式（13）加上最近壁面常数与最近点插值之差乘以平滑权重，解析求旋转梯度。最近点在齿尖附近可能切换，有限步长下仍有撞停。
+- **被动粒子**。同一网格的两组共享一个动态欧拉场。用双线性插值、RK3 半拉格朗日回溯更新面速度。面心位于固体内且面部分开放时，从开放段中点回溯并把位移用于原 MAC 采样点。回溯弦碰壁时截到首个交点。默认种子 190217，密度每单位面积 22,500 粒子，在通道及长 UT 的上游延伸区一次生成蓝噪声。圆盘用解析圆排除内部点。锯齿因凹角可向两侧切割，初始布点取两档离散多边形的共同流体区，以保证两档粒子完全一致。上游点按 −x/U 到达入口，推进本步余下时间。比较时保持总时长和种子不变。
+- **FLIP 粒子**。初始区和来流区均按每格 8 个分层抖动样本播种，剔除离散固体内的点。两组速度场独立演化。初始粒子速度双线性采自初始投影场，入口粒子携带 (U,0)。[flip_transfer.f90](src/flip_transfer.f90) 将活动粒子携带速度按双线性权重分配到各自的 MAC 面，归一化得到投影前速度。无权重面以及邻接空流体单元的开放内面回退到上一步的半拉格朗日对流。施加边界、投影后，再用双线性插值把网格速度增量加到粒子速度上，不混入 PIC。Curl-Flow 仅改变轨迹采样。两组使用完全相同的 P2G 和 G2P 规则，速度与位置可因反馈而逐步分化。
+- **时间与碰壁**。输出间隔 0.025，tU/H 从 0 至 9。按旧场最大 MAC 速度分量限制 Δt max(|u|, |v|)/h ≤ 0.50，FLIP 配对取两组的最大值，在每帧剩余时间上均分子步。所有粒子以三阶 Runge–Kutta 推进，碰壁即停在首次接触点，停留粒子不再参与传递。右端流出后移除。通道内部不补种、不调整位置。
 
-- `steps.csv` 第 0 步是初始投影。`div_after` 为各单元开口净流量绝对值除以 h² 的最大值。`backsolves` 包括同一次投影的残差改进回代。`velocity_change` 只统计有效面上的速度变化，`wake_vorticity_rms` 取下游内节点涡量均方根，`flux_error` 核对每个竖直截面的流量。默认两档网格最大投影残差均小于 10⁻¹²。
-- `frames.csv` 每组满足累计释放 = 活动 + 累计撞停 + 累计出流。后缀 `b` 为双线性撞停，`c` 为 Curl-Flow。空格率在 1 ≤ x/H ≤ 3 的全高度区域计算，取没有活动粒子的等面积小格数除以 120 × 60。它表示采样空隙，不能据此认定流体存在空腔。
-- `positions.bin` 是按帧写出的无头二进制流，当前构建为小端 float32。每帧先 b 再 c，每组先活动粒子再撞停粒子，逐粒子写入 x、y。各段长度由 `frames.csv` 给出。求解采用双精度。
+### 原始数据与复核
 
-本机在 tU/H = 9 的末帧得到以下结果。撞停率的分母为累计释放数。论文没有提供同一时刻的逐粒子参考数据，本算例主要比较空隙和碰壁趋势，尾迹形状与原图有差异。
+`coarse` 和 `fine` 各保存 `settings.nml`、`settings.csv`、`segments.csv` 及以下文件。双锯齿以 `body=1,2` 表示上下两条边界，`cx,cy,radius` 仅在圆盘算例中使用。
 
-| 网格 | 粒子插值 | 累计撞停 | 撞停率 | 下游空格数 | 下游空格率 |
-|---|---|---:|---:|---:|---:|
-| 60 × 20 | 双线性 | 8,811 | 3.342% | 915 | 12.71% |
-| 60 × 20 | Curl-Flow | 358 | 0.136% | 10 | 0.14% |
-| 180 × 60 | 双线性 | 3,147 | 1.194% | 260 | 3.61% |
-| 180 × 60 | Curl-Flow | 62 | 0.024% | 4 | 0.06% |
+- `steps.csv` 第 0 步是初始投影。被动粒子共用一个文件，FLIP 分别用 `steps.csv` 和 `steps_c.csv` 记录双线性组与 Curl-Flow 组。`div_after` 为单元开口净通量绝对值除以 h² 的最大值，`backsolves` 含同一次投影的残差改进回代。`velocity_change` 只统计有效面，`wake_vorticity_rms` 取下游内节点涡量均方根，`flux_error` 核对每个竖直截面的流量。锯齿的 `wall_psi,lower_psi,gap_flux` 分别为上下固体流函数和中间流道流量。FLIP 另记录参与传递的粒子数、空单元数、回退面数、峰值粒子速度和平均单位质量动能。
+- `frames.csv` 每组满足累计释放 = 活动 + 累计撞停 + 累计出流。`b` 表示双线性，`c` 表示 Curl-Flow。下游统计区覆盖全高，圆盘取 1 ≤ x/H ≤ 3，双锯齿取 2 ≤ x/H ≤ 3。被动粒子固定每 H 分 60 格，FLIP 按本档 MAC 尺度统计，每格初始约 8 个点。空格率是没有活动粒子的格数占比，衡量采样空隙。不同区域、播种密度与箱宽下的数值不宜直接比较。
+- `positions.bin` 为无头小端 float32 二进制流。每帧先 b 再 c，每组先活动后撞停，逐粒子写入 x、y。各段长度由 `frames.csv` 给出。求解及分箱用双精度。`tests/check_figure19.py` 逐帧独立核对切割几何、粒子收支、撞停点不动、分箱、时步、压力残差及 FLIP 传递。默认结果中，双锯齿被动粒子的双线性粗网格第 179 帧、细网格第 253 帧各有 1 个点因单精度舍入越过分箱线。统计表以原双精度结果为准，所有末帧均一致。
 
-将配置中的 `cfl` 改成 0.25，其他参数不变并另选目录重算，粗网格双线性和 Curl-Flow 撞停数分别为 8,709、165，细网格为 3,171、22。减小步长同时改变网格对流和粒子推进。有限步长碰壁仍可能发生，不能从本实验推断全域严格保面积。
+### 本机结果
+
+下表为 tU/H = 9 的末帧。每对数字按双线性 / Curl-Flow 顺序排列。论文没有提供同一时刻的逐粒子参考数据，复现用于比较分布、碰壁和空隙趋势。瞬时涡结构与原图存在差异。
+
+| 粒子与障碍 | 网格 | 子步数 | 累计释放 | 累计撞停 | 下游空格数 | 下游空格率 |
+|---|---|---:|---:|---:|---:|---:|
+| 被动 · 圆盘 | 60 × 20 | 1,090 | 263,649 | 8,811 / 358 | 915 / 10 | 12.71% / 0.14% |
+| 被动 · 圆盘 | 180 × 60 | 3,602 | 263,649 | 3,147 / 62 | 260 / 4 | 3.61% / 0.06% |
+| 被动 · 双锯齿 | 60 × 20 | 1,443 | 263,113 | 25,994 / 1,280 | 534 / 5 | 14.83% / 0.14% |
+| 被动 · 双锯齿 | 180 × 60 | 4,752 | 263,113 | 10,596 / 497 | 69 / 4 | 1.92% / 0.11% |
+| FLIP · 圆盘 | 60 × 20 | 1,440 | 37,500 | 1,347 / 41 | 60 / 0 | 7.50% / 0.00% |
+| FLIP · 圆盘 | 180 × 60 | 4,306 | 337,471 | 4,363 / 70 | 62 / 1 | 0.86% / 0.01% |
+| FLIP · 双锯齿 | 60 × 20 | 1,797 | 37,468 | 4,736 / 168 | 10 / 0 | 2.50% / 0.00% |
+| FLIP · 双锯齿 | 180 × 60 | 6,441 | 336,977 | 28,537 / 487 | 28 / 3 | 0.78% / 0.08% |
+
+全部默认流场投影后的最大离散散度约 3.16 × 10⁻¹²，锯齿中间通量与流函数差的最大偏差小于 1.3 × 10⁻¹⁴。分辨率提高后，双线性组仍有粒子缺失。Curl-Flow 缓解了齿槽与下游的空带。投影残差只检验网格通量平衡，不能据此推断有限时间步的粒子推进严格保面积。
+
+另选目录将 `cfl` 从 0.50 改为 0.25，其他参数不变。圆盘被动组粗、细网格的累计撞停分别为 8,709 / 165 和 3,171 / 22。双锯齿被动组分别为 25,793 / 531 和 10,367 / 218，双锯齿 FLIP 分别为 5,239 / 74 和 29,916 / 229。减小步长同时改变网格对流、粒子推进和 FLIP 反馈，宜比较趋势。
 
 ## 图 9 运行方法
 
@@ -223,7 +262,7 @@ ctest --test-dir build/Release --output-on-failure
 python tests/study.py build/Release/figure17.exe results/study
 ```
 
-CTest 覆盖三个算例。图 17 保留 5 个 Fortran 测试，图 9 保留 4 个 Fortran 测试。找到 Python 后再运行 4 个标准库测试，核对图 9 的 150 条轨迹、图 17 的抽帧输出和完整 150 帧坐标，另在图 19 两档网格核对投影残差、流场变化、初始布点、粒子收支、碰壁和空格率。绘图测试另行运行。
+CTest 覆盖三个算例。图 17 有 5 个 Fortran 测试，图 9 有 4 个，图 19 增加双锯齿与 FLIP 传递两项。找到 Python 后再运行 4 个标准库测试，核对图 9 的 150 条轨迹、图 17 的抽帧和完整 150 帧坐标，以及图 19 四行两档网格的短算例。图 19 的绘图和完整数据核查命令见开头。
 
 `study.py` 在临时目录重跑 446–451 六个外力种子，每个种子各跑两次，分别取每帧至少 2 子步且 CFL ≤ 0.5、至少 4 子步且 CFL ≤ 0.25。汇总在 `validation.csv`。本机 12 次末帧空子格范围为双线性 142–261、Curl-Flow 0–5。加上 `--explore` 会额外重跑 62 组探索，输出 `exploration.csv`。不同浮点实现和时步会影响具体轨迹。
 

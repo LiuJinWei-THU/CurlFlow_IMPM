@@ -1,4 +1,4 @@
-"""Render the two-resolution, two-method disk tracer comparison of Fig. 19."""
+"""Render any one Fig. 19 row, including the original passive disk files."""
 import argparse
 import csv
 from functools import lru_cache
@@ -34,15 +34,25 @@ class Run:
     """Index the binary stream by CSV counts, excluding particles that have left."""
 
     def __init__(self, folder):
+        self.folder = folder
         settings = columns(folder / "settings.csv",
                            "nx ny h cx cy radius speed frames frame_dt seed density bins_y")
         if len(settings) != 1:
             raise ValueError(f"Expected one settings row in {folder}")
         self.cfg = cfg = settings[0]
+        self.jagged = "jagged" in cfg.dtype.names and bool(cfg["jagged"])
+        self.flip = "flip" in cfg.dtype.names and bool(cfg["flip"])
+        self.wake = 2 if self.jagged else 1
+        if "wake_x" in cfg.dtype.names and cfg["wake_x"] != self.wake:
+            raise ValueError(f"Wrong downstream window in {folder}")
+        if self.flip and (cfg["ppc"] != 8 or cfg["density"] != cfg["ppc"] * cfg["ny"]**2):
+            raise ValueError(f"Expected 8 FLIP particles per cell in {folder}")
         if (not np.allclose([cfg["nx"] * cfg["h"], cfg["ny"] * cfg["h"]], [3, 1])
                 or min(cfg[k] for k in ("h", "radius", "speed", "frame_dt", "bins_y")) <= 0):
             raise ValueError(f"Invalid channel dimensions or scales in {folder}")
         edges = columns(folder / "segments.csv", "x1 y1 x2 y2")
+        if self.jagged and ("body" not in edges.dtype.names or set(edges["body"]) != {1, 2}):
+            raise ValueError(f"Expected two jagged solids in {folder}")
         self.segments = np.column_stack([edges[k] for k in ("x1", "y1", "x2", "y2")])
         self.frames = f = columns(folder / "frames.csv",
                                   "frame time released active_b hit_b exit_b empty_b "
@@ -55,7 +65,8 @@ class Run:
             active, hit, exited, empty = (f[k + "_" + m] for k in ("active", "hit", "exit", "empty"))
             if (any(np.any((v < 0) | (v != np.floor(v))) for v in (active, hit, exited))
                     or np.any(active + hit + exited != f["released"])
-                    or np.any(np.diff(hit) < 0) or np.any((empty < 0) | (empty > 1))):
+                    or np.any(np.diff(hit) < 0) or np.any(np.diff(exited) < 0)
+                    or np.any((empty < 0) | (empty > 1))):
                 raise ValueError(f"Inconsistent particle statistics in {folder}")
             totals += (active + hit).astype(np.int64)
         self.offsets = np.r_[0, totals.cumsum(dtype=np.int64)]
@@ -82,16 +93,22 @@ class Run:
 
 def read_runs(folder):
     coarse, fine = (Run(folder / name) for name in ("coarse", "fine"))
+    common = ["speed", "seed", "frame_dt"]
+    if not coarse.jagged:
+        common.extend(("cx", "cy", "radius"))
+    if not coarse.flip:
+        common.extend(("bins_y", "density"))
     if (not np.array_equal(coarse.frames["frame"], fine.frames["frame"])
             or not np.allclose(coarse.frames["time"], fine.frames["time"], rtol=1e-8)
-            or any(coarse.cfg[k] != fine.cfg[k]
-                   for k in ("speed", "cx", "cy", "radius", "bins_y", "seed", "density"))):
-        raise ValueError("The two runs need common frames, times, speed, disk and diagnostic bins")
+            or (coarse.jagged, coarse.flip) != (fine.jagged, fine.flip)
+            or any(coarse.cfg[k] != fine.cfg[k] for k in common)):
+        raise ValueError("The two runs need common frames, times, speed, geometry and particle model")
     if (coarse.cfg["ny"] >= fine.cfg["ny"]
-            or not np.array_equal(coarse.frames["released"], fine.frames["released"])):
+            or (not coarse.flip and not np.array_equal(coarse.frames["released"], fine.frames["released"]))):
         raise ValueError("Check resolution order and tracer release schedule")
     initial = [active for run in (coarse, fine) for active, _ in run.particles(0)]
-    if any(not np.array_equal(v, initial[0]) for v in initial[1:]):
+    if (not np.array_equal(initial[0], initial[1]) or not np.array_equal(initial[2], initial[3])
+            or (not coarse.flip and not np.array_equal(initial[0], initial[2]))):
         raise ValueError("Mismatched initial particle positions")
     return coarse, fine
 
@@ -131,21 +148,21 @@ def label(draw, x, y, text, size, color=INK, bold=False, anchor="mm"):
     draw.text((x, y), text, fill=color, font=font(size, bold), anchor=anchor)
 
 
-def obstacle_mask(segments):
+def obstacle_mask(segments, height=HEIGHT):
     # Each cut edge comes directly from the solver. No assumed ordering or fitted circle.
-    mask = Image.new("L", (WIDTH * SS, HEIGHT * SS))
+    mask = Image.new("L", (3 * height * SS, height * SS))
     draw = ImageDraw.Draw(mask)
     for x1, y1, x2, y2 in segments:
-        draw.line((x1 * HEIGHT * SS, (1 - y1) * HEIGHT * SS,
-                   x2 * HEIGHT * SS, (1 - y2) * HEIGHT * SS), fill=255, width=4)
-    return mask.resize((WIDTH, HEIGHT), Image.Resampling.BOX)
+        draw.line((x1 * height * SS, (1 - y1) * height * SS,
+                   x2 * height * SS, (1 - y2) * height * SS), fill=255, width=max(3, round(4*height/HEIGHT)))
+    return mask.resize((3 * height, height), Image.Resampling.BOX)
 
 
-def dot_mask(xy, radius):
+def dot_mask(xy, radius, height=HEIGHT):
     # Project each sample onto a supersampled bitmap. Area filtering only anti-aliases
     # the glyphs; no density smoothing, random offsets or temporal interpolation.
     pad = int(np.ceil(radius))
-    h, w = HEIGHT * SS, WIDTH * SS
+    h, w = height * SS, 3 * height * SS
     mask = np.zeros((h + 2 * pad, w + 2 * pad), dtype=np.uint8)
     x = np.floor(xy[:, 0] * h).astype(np.int32).clip(0, w - 1) + pad
     y = np.floor((1 - xy[:, 1]) * h).astype(np.int32).clip(0, h - 1) + pad
@@ -153,14 +170,22 @@ def dot_mask(xy, radius):
         for i in range(-pad, pad + 1):
             if i*i + j*j <= radius*radius:
                 mask[y + j, x + i] = 255
-    return Image.fromarray(mask).resize((WIDTH, HEIGHT), Image.Resampling.BOX,
+    return Image.fromarray(mask).resize((3 * height, height), Image.Resampling.BOX,
                                         box=(pad, pad, pad + w, pad + h))
+
+
+def dot_radius(run):
+    # Glyph size only. Both methods at the same resolution use identical radii.
+    return 4.9 if run.flip and run.cfg["ny"] <= 20 else 2.3
 
 
 def backdrop(runs):
     image = Image.new("RGB", SIZE, "white")
     draw = ImageDraw.Draw(image)
-    label(draw, 42, 49, ("图 19   圆盘绕流中的示踪粒子", "Fig. 19   Flow past a disk"),
+    body = "双锯齿" if runs[0].jagged else "圆盘"
+    model = "FLIP 粒子" if runs[0].flip else "被动粒子"
+    english = ("FLIP" if runs[0].flip else "Tracers") + (" / Jagged" if runs[0].jagged else " / Disk")
+    label(draw, 42, 49, (f"图 19   {body}绕流中的{model}", f"Fig. 19   {english}"),
           43, bold=True, anchor="lm")
     label(draw, 865, 51, ("来流方向", "Inflow"), 25, MUTED, anchor="rm")
     draw.line((883, 51, 953, 51), fill=MUTED, width=3)
@@ -182,11 +207,13 @@ def backdrop(runs):
     draw.ellipse((46, 1003, 60, 1017), fill=FROZEN)
     label(draw, 75, 1010, ("撞停粒子留在碰撞位置", "Halted tracers stay at impact"),
           25, anchor="lm")
-    n = int(runs[0].cfg["bins_y"])
+    grids = list(dict.fromkeys(int(r.cfg["bins_y"]) for r in runs))
+    start = runs[0].wake
+    sizes = " / ".join(f"{(3-start)*n} × {n}" for n in grids)
     label(draw, 1878, 1010,
-          (f"下游空格率为 1 ≤ x/H ≤ 3 内没有活动粒子的小格面积占比，共 {2*n} × {n} 格。",
-           f"Empty area counts bins without active tracers in 1 ≤ x/H ≤ 3 on a {2*n} × {n} grid."),
-          25, MUTED, anchor="rm")
+          (f"下游空格率为 {start} ≤ x/H ≤ 3 区域内无活动粒子的格数占比。统计网格为 {sizes}。",
+           f"Bins without active particles in {start} ≤ x/H ≤ 3. Bins: {sizes}."),
+          24, MUTED, anchor="rm")
     return image
 
 
@@ -205,7 +232,7 @@ def picture(runs, base, outlines, index):
     for run, y, outline in zip(runs, TOP, outlines):
         for m, x, color, (active, hit) in zip(METHODS, LEFT, COLORS, run.particles(index)):
             box = (x, y, x + WIDTH, y + HEIGHT)
-            image.paste(color, box, dot_mask(active, 2.3))
+            image.paste(color, box, dot_mask(active, dot_radius(run)))
             image.paste("#59697E", box, outline)
             if len(hit):
                 image.paste(FROZEN, box, dot_mask(hit, 3.2))
@@ -217,10 +244,9 @@ def picture(runs, base, outlines, index):
 
 
 def paper_row(runs, outlines, index):
-    """Four panels in publication order, with a shared zoom on the disk and wake."""
-    # The full 3H-wide channel is shown in the movie. Here the same sampling
-    # scale is used in each panel, showing the region 0.29 <= x/H <= 2.31.
-    lo, hi = round(0.29 * HEIGHT), round(2.31 * HEIGHT)
+    """Four panels in publication order, with a shared zoom on the obstacle and wake."""
+    window = (0.49, 2.51) if runs[0].jagged else (0.29, 2.31)
+    lo, hi = (round(x * HEIGHT) for x in window)
     width = hi - lo
     header = 83
     row = Image.new("RGB", (4 * width + 5, HEIGHT + header + 2), "white")
@@ -234,7 +260,8 @@ def paper_row(runs, outlines, index):
                   27, COLORS[j], bold=True)
             label(draw, center, 62, grid, 24, INK)
             area = (left, header+1, left+width, header+1+HEIGHT)
-            for mask, color in ((dot_mask(active, 2.3), COLORS[j]), (outline, "#59697E"), (dot_mask(hit, 3.2), FROZEN)):
+            for mask, color in ((dot_mask(active, dot_radius(run)), COLORS[j]),
+                                (outline, "#59697E"), (dot_mask(hit, 3.2), FROZEN)):
                 row.paste(color, area, mask.crop((lo, 0, hi, HEIGHT)))
             draw.line((left-1, 0, left-1, row.height-1), fill=MUTED)
     draw.rectangle((0, 0, row.width-1, row.height-1), outline=MUTED)
@@ -250,7 +277,7 @@ def write_summary(runs, index, dest):
                         "halted", "exited", "halted_fraction", "empty_bins", "total_bins", "empty_fraction"])
         for run in runs:
             cfg, row = run.cfg, run.frames[index]
-            n, bins = int(row["released"]), 2 * int(cfg["bins_y"])**2
+            n, bins = int(row["released"]), (3-run.wake) * int(cfg["bins_y"])**2
             for key, name in zip(METHODS, ("Bilinear", "Curl-Flow")):
                 hits, empty = int(row["hit_" + key]), row["empty_" + key]
                 table.writerow([int(cfg["nx"]), int(cfg["ny"]), name, int(row["frame"]), row["time"],
@@ -267,6 +294,26 @@ def find_ffmpeg():
         return imageio_ffmpeg.get_ffmpeg_exe()
     except (ImportError, RuntimeError) as error:
         raise RuntimeError("Install ffmpeg or imageio-ffmpeg, or use --still-only") from error
+
+
+def write_movie(mp4, images, fps, hold):
+    """Encode one image per computed time, followed only by a last-frame hold."""
+    args = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}",
+            "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+            "-vf", "scale=out_color_matrix=bt709", "-colorspace", "bt709",
+            "-movflags", "+faststart", str(mp4)]
+    with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
+        for image in images:
+            if image.size != SIZE or image.mode != "RGB":
+                raise ValueError("Unexpected animation dimensions or color mode")
+            raw = image.tobytes()
+            encoder.stdin.write(raw)
+        for _ in range(round(hold * fps)):
+            encoder.stdin.write(raw)
+    if encoder.returncode:
+        raise subprocess.CalledProcessError(encoder.returncode, args)
 
 
 def render(folder, fps=24, still_only=False, frame=None, hold=1.0):
@@ -290,26 +337,9 @@ def render(folder, fps=24, still_only=False, frame=None, hold=1.0):
         paper_row(runs, outlines, index).save(strip)
         summary = Path(work) / "summary.csv"
         write_summary(runs, index, summary)
-        if still_only:
-            picture(runs, base, outlines, index).save(png)
-        else:
-            args = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin",
-                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}",
-                    "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264",
-                    "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
-                    "-vf", "scale=out_color_matrix=bt709", "-colorspace", "bt709",
-                    "-movflags", "+faststart", str(mp4)]
-            with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
-                for i in range(len(frames)):
-                    image = picture(runs, base, outlines, i)
-                    if i == index:
-                        image.save(png)
-                    raw = image.tobytes()
-                    encoder.stdin.write(raw)
-                for _ in range(round(hold * fps)):
-                    encoder.stdin.write(raw)
-            if encoder.returncode:
-                raise subprocess.CalledProcessError(encoder.returncode, args)
+        picture(runs, base, outlines, index).save(png)
+        if not still_only:
+            write_movie(mp4, (picture(runs, base, outlines, i) for i in range(len(frames))), fps, hold)
             mp4.replace(folder / mp4.name)
         png.replace(folder / png.name)
         strip.replace(folder / strip.name)
