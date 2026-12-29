@@ -1,0 +1,4 @@
+# MP4 and still renderer for Figure 19
+numpy>=1.23
+Pillow>=10
+imageio-ffmpeg>=0.5

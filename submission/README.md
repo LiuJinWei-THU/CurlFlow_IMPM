@@ -1,6 +1,62 @@
-# Curl-Flow 图 9 与图 17 复现 · 二维不可压 Euler 流
+# Curl-Flow 图 9、17 和 19 复现 · 二维不可压 Euler 流
 
-本项目提供两个独立的 Fortran 入口。图 9 比较固定圆盘绕流中的三种粒子追踪方法。图 17 保留原来的动态流、蓝噪声粒子和密度统计。两者共用编译命令，结果目录分开。
+三个 Fortran 入口共用编译命令，各自输出到独立目录。图 9 使用冻结的圆盘绕流速度场，图 17 求解有外力的封闭方腔流，图 19 第一排求解恒定来流下的动态圆盘绕流。
+
+## 图 19 第一排 · 固定圆盘的动态风洞
+
+### 计算与动画
+
+在 `submission` 中执行。Windows 构建需要 CMake 3.22+、Intel oneAPI Fortran 和 Visual Studio x64 C++ 构建工具。计算只需要 Fortran，动画另需 Python 依赖。默认输出约 0.7 GB 原始粒子数据，两份视频合计约 160 MB，请预留本地空间。重跑时请为需保留的试验另选目录。
+
+```powershell
+.\src\build.cmd Release
+New-Item -ItemType Directory -Force -Path results/fig19/coarse,results/fig19/fine | Out-Null
+.\build\Release\figure19.exe results/fig19/coarse src/fig19.nml 20
+.\build\Release\figure19.exe results/fig19/fine   src/fig19.nml 60
+python -m pip install -r requirements-fig19.txt
+python src/render19.py results/fig19
+python tests/test_render19.py
+```
+
+参数顺序为已存在的输出目录、可选配置文件和可选横截面格数 `ny`。第三个参数覆盖 [fig19.nml](src/fig19.nml) 内的 `ny`，流向取 `nx = 3 ny`。两档网格使用相同配置文件。旧算例入口无需修改。
+
+- `figure19.mp4` 是 1920 × 1080、24 fps 的 H.264 动画。上粗下细，左侧双线性，右侧 Curl-Flow。横向坐标覆盖整个通道，黑点为累计撞停的粒子。361 帧后停留 1 秒。可用 `--fps 12 --hold 2` 调慢播放。
+- `figure19.png` 给出全域四组对照。`figure19_row.png` 按论文第一排顺序排列，在相同尺度下显示约 0.29 ≤ x/H ≤ 2.31。`summary.csv` 记录所选帧四组的统计量。默认选末帧，用 `--still-only --frame 181` 只重做第 181 帧图片及对应统计，不改视频。
+- 为 PPT 另存较小的 720p 文件可用以下命令。若需保留旧版，请更换输出文件名。
+
+```powershell
+$ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+& $ff -nostdin -i results/fig19/figure19.mp4 -vf "scale=1280:720:flags=lanczos" -c:v libx264 -preset medium -crf 20 -maxrate 12M -bufsize 18M -pix_fmt yuv420p -movflags +faststart -an -n results/fig19/figure19_presentation.mp4
+```
+
+### 算例设置与离散方法
+
+依据 Chang 等人的 [Curl-Flow](https://doi.org/10.1145/3550454.3555498) 第 3、4.2.3、6.1 节和图 19 第一排。论文给出动态水平过流、静止圆盘、两档网格和碰壁停止规则。圆盘位置与直径按未裁剪原图估读。以下来流大小、边界细节、采样密度、步长和输出时刻为本次选取的复现参数。实验限于被动粒子，不含锯齿障碍物和 FLIP。
+
+1. 计算域为 [0, 3] × [0, 1]，H = 1，圆心 (0.63, 0.42)，半径 0.30。左右端给定水平速度 U = 1，上下壁及圆盘不可穿透、自由滑移。不叠加外力或入口扰动。均匀初场做一次切割单元压力投影。
+2. 每档网格只计算一套动态面速度。[tunnel_flow.f90](src/tunnel_flow.f90) 在每个流体子步用 RK3 和双线性插值回溯网格速度。回溯路径碰壁时截至首次交点。面心位于固体内且面部分开放时，从开放段中点回溯，把位移用于原 MAC 采样点。随后重施外边界条件，按开口率组装本步通量右端，求压并修正速度。固定几何允许带状 Cholesky 分解复用，左下角压力固定为零。求解变量为 Δt p/(ρh)，开口率只加权通量和系数。
+3. 更新双线性组的自由滑移补样。Curl-Flow 组从下壁 ψ = 0 向上逐列累积开放面通量，上壁 ψ = UH，固体常数由本步扫描恢复。使用二次 B 样条、壁面附近一格内的式（13）加法修正及解析旋转梯度。两组用同一子步的投影场做 RK3 粒子推进。粒子位移弦首次与切割折线相交即停留在接触点，右端出流后移除。
+4. 默认种子 190217，密度每单位面积 22,500 个粒子。在通道和长 UT 的上游延伸区同时生成蓝噪声，按解析圆排除内部粒子。上游点按 −x/U 到达入口，只推进该步余下时间。改变总时长会改变这块采样区，比较时保持总时长和采样参数相同。内部不补种，不投回。每组初始 61,150 个粒子，末帧累计释放 263,649 个。
+5. 输出间隔 0.025，tU/H 从 0 至 9。根据旧场最大速度分量限制 Δt max(|u|, |v|)/h ≤ 0.50，每次将剩余帧间隔等分至满足限制。粗、细网格分别推进 1,090 和 3,602 个子步，每步一次压力投影。
+
+### 数据与复核
+
+`coarse` 和 `fine` 各保存实际使用的 `settings.nml`、`settings.csv`、圆盘折线 `segments.csv` 以及以下文件。
+
+- `steps.csv` 第 0 步是初始投影。`div_after` 为各单元开口净流量绝对值除以 h² 的最大值。`backsolves` 包括同一次投影的残差改进回代。`velocity_change` 只统计有效面上的速度变化，`wake_vorticity_rms` 取下游内节点涡量均方根，`flux_error` 核对每个竖直截面的流量。默认两档网格最大投影残差均小于 10⁻¹²。
+- `frames.csv` 每组满足累计释放 = 活动 + 累计撞停 + 累计出流。后缀 `b` 为双线性撞停，`c` 为 Curl-Flow。空格率在 1 ≤ x/H ≤ 3 的全高度区域计算，取没有活动粒子的等面积小格数除以 120 × 60。它表示采样空隙，不能据此认定流体存在空腔。
+- `positions.bin` 是按帧写出的无头二进制流，当前构建为小端 float32。每帧先 b 再 c，每组先活动粒子再撞停粒子，逐粒子写入 x、y。各段长度由 `frames.csv` 给出。求解采用双精度。
+
+本机在 tU/H = 9 的末帧得到以下结果。撞停率的分母为累计释放数。论文没有提供同一时刻的逐粒子参考数据，本算例主要比较空隙和碰壁趋势，尾迹形状与原图有差异。
+
+| 网格 | 粒子插值 | 累计撞停 | 撞停率 | 下游空格数 | 下游空格率 |
+|---|---|---:|---:|---:|---:|
+| 60 × 20 | 双线性 | 8,811 | 3.342% | 915 | 12.71% |
+| 60 × 20 | Curl-Flow | 358 | 0.136% | 10 | 0.14% |
+| 180 × 60 | 双线性 | 3,147 | 1.194% | 260 | 3.61% |
+| 180 × 60 | Curl-Flow | 62 | 0.024% | 4 | 0.06% |
+
+将配置中的 `cfl` 改成 0.25，其他参数不变并另选目录重算，粗网格双线性和 Curl-Flow 撞停数分别为 8,709、165，细网格为 3,171、22。减小步长同时改变网格对流和粒子推进。有限步长碰壁仍可能发生，不能从本实验推断全域严格保面积。
 
 ## 图 9 运行方法
 
@@ -167,7 +223,7 @@ ctest --test-dir build/Release --output-on-failure
 python tests/study.py build/Release/figure17.exe results/study
 ```
 
-CTest 同时覆盖两个算例。图 17 保留 5 个 Fortran 测试，检查压力修正、B 样条和奇延拓、蓝噪声、RK3 和受力推进。图 9 增加 4 个 Fortran 测试，检查切割通量、近壁补样、式（13）导数和轨迹。找到 Python 后再运行 3 个标准库测试，核对图 9 的 150 条轨迹、图 17 的抽帧输出和完整 150 帧坐标。绘图测试另行运行。
+CTest 覆盖三个算例。图 17 保留 5 个 Fortran 测试，图 9 保留 4 个 Fortran 测试。找到 Python 后再运行 4 个标准库测试，核对图 9 的 150 条轨迹、图 17 的抽帧输出和完整 150 帧坐标，另在图 19 两档网格核对投影残差、流场变化、初始布点、粒子收支、碰壁和空格率。绘图测试另行运行。
 
 `study.py` 在临时目录重跑 446–451 六个外力种子，每个种子各跑两次，分别取每帧至少 2 子步且 CFL ≤ 0.5、至少 4 子步且 CFL ≤ 0.25。汇总在 `validation.csv`。本机 12 次末帧空子格范围为双线性 142–261、Curl-Flow 0–5。加上 `--explore` 会额外重跑 62 组探索，输出 `exploration.csv`。不同浮点实现和时步会影响具体轨迹。
 
@@ -178,12 +234,13 @@ CTest 同时覆盖两个算例。图 17 保留 5 个 Fortran 测试，检查压�
 - `positions.bin` 为无记录头的本机字节序 real64 流，Fortran 数组顺序是 (坐标分量, 粒子, 组, 已保存帧)。双线性在前，Curl-Flow 在后。完整轨迹约 119 MiB，改为 `save_all=.false.` 只保存展示帧坐标，仍输出逐帧统计，但不能生成完整演示。
 - GitHub 仅包含源码、测试、配置和运行说明。构建目录、结果、演示、报告和独立提交的 AI 日志及历史文件保留在本地。
 
-## 图 9 与图 17 的工具和依赖
+## 图 9、17 和 19 的工具和依赖
 
 | 名称与来源 | 用途 |
 |---|---|
 | [Intel oneAPI Fortran](https://www.intel.com/oneapi)、[Visual Studio 构建工具](https://visualstudio.microsoft.com/)、[CMake/CTest](https://cmake.org/) | 本机 ifx 2026.1.1、VS 2026 和 CMake 4.4.0 编译、链接和运行测试。核心数值方法只用 Fortran 及其内置模块。 |
 | [Python](https://www.python.org/) | 本机 3.13.9，标准库负责独立回读验证、批量调用和离线演示封装。 |
+| [Pillow](https://python-pillow.org/)、[imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)、[FFmpeg](https://ffmpeg.org/) | 图 19 由 Pillow 绘制粒子、标注和静帧。优先使用系统 FFmpeg，否则通过 imageio-ffmpeg 获取本地编码器，用 libx264 输出 H.264 视频。 |
 | [NumPy](https://numpy.org/)、[Matplotlib](https://matplotlib.org/) | 本机 2.3.5、3.10.6，仅读取已生成的数值结果、复核统计及绘图。无中文字体时绘图自动改用英文。 |
 | [ParaView](https://www.paraview.org/) 和 [VTK](https://vtk.org/)（可选） | 本机 ParaView 6.1.1 的 pvpython 包含 Python 3.12.7、NumPy 1.26.4、VTK 9.6.2。用于导出 VTK XML 数据、保存视图和回读验证。 |
 
