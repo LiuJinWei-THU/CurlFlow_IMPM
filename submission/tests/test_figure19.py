@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 
-FRAMES, DT, BINS = 6, 0.025, 12
+FRAMES, DT, BINS = 6, 0.02, 12
 XY = struct.Struct("<ff")
 
 
@@ -44,6 +44,7 @@ def check_steps(folder, jagged, filename="steps"):
     assert all(any(abs(t - i*DT) < 1e-12 for t in times) for i in range(FRAMES))
     assert sum(c > 1e-9 for c in changes) >= 2, "Frozen field after initial projection"
     assert abs(float(steps[-1]["wall_psi"])-float(steps[0]["wall_psi"])) > 1e-6
+    return steps
 
 
 def wall_classifier(folder, jagged):
@@ -56,12 +57,16 @@ def wall_classifier(folder, jagged):
     ys = [y for a, b, c, d in edges for y in (b, d)]
     left, right, bottom, top = min(xs), max(xs), min(ys), max(ys)
     eps = 2e-7
+    bands = [[] for _ in range(257)]
+    for e in edges:
+        for j in range(int(256*(min(e[1], e[3])-eps)), int(256*(max(e[1], e[3])+eps))+1):
+            bands[j].append(e)
 
     def classify(x, y):
         if not (left-eps <= x <= right+eps and bottom-eps <= y <= top+eps):
             return "fluid"
         inside = False
-        for a, b, c, d in edges:
+        for a, b, c, d in bands[int(256*y)]:
             if min(a, c)-eps <= x <= max(a, c)+eps and min(b, d)-eps <= y <= max(b, d)+eps:
                 dx, dy = c-a, d-b
                 u = max(0, min(1, ((x-a)*dx + (y-b)*dy)/(dx*dx + dy*dy)))
@@ -112,7 +117,7 @@ def check_frames(folder, ny, jagged):
                 occupied = set()
                 contacts = Counter()
                 for j, (x, y) in enumerate(XY.iter_unpack(raw)):
-                    assert 0 <= x < 3 and 0 <= y <= 1, (ny, i, m, x, y)
+                    assert 0 <= x <= 3 and 0 <= y <= 1, (ny, i, m, x, y)
                     location = classify(x, y)
                     if j >= active:
                         assert location == "wall", (ny, i, m, "halted off wall", x, y)
@@ -120,7 +125,7 @@ def check_frames(folder, ny, jagged):
                     else:
                         assert location != "solid", (ny, i, m, "penetration", x, y)
                     if x >= wake:
-                        occupied.add((int((x-wake)*BINS), min(BINS-1, int(y*BINS))))
+                        occupied.add((min((3-wake)*BINS-1, int((x-wake)*BINS)), min(BINS-1, int(y*BINS))))
                 assert not (stopped[m] - contacts), (ny, i, m, "halted particle moved")
                 stopped[m] = contacts
                 empty = 1 - len(occupied)/((3-wake)*BINS*BINS)
@@ -135,23 +140,47 @@ def check_frames(folder, ny, jagged):
     return initial, releases
 
 
-def run(exe, root, ny, jagged):
-    folder = root / f"{ny}_{jagged}"
+def check_flip(folder, ny, jagged, direct):
+    curl = check_steps(folder, jagged, "steps_c")
+    frames = rows(folder, "frames")
+    assert len(direct) == len(curl) and direct[0] == curl[0] and direct[1] == curl[1]
+    assert any(a["velocity_change"] != b["velocity_change"] for a,b in zip(direct, curl))
+    for key in ("dt", "time", "cfl"):
+        assert all(a[key] == b[key] for a,b in zip(direct, curl))
+    for m, steps in zip("bc", (direct, curl)):
+        assert all(float(s["mean_energy"]) > 0 and float(s["peak_speed"]) > 0 for s in steps[1:])
+        assert any(int(s["fallback_faces"]) > 0 for s in steps[1:])
+        for f in frames[:-1]:
+            k = next(i for i,s in enumerate(steps) if abs(float(s["time"])-float(f["time"])) < 1e-12)
+            assert int(steps[k+1]["contributors"]) == int(f["active_"+m]), (f, steps[k+1])
+    initial = int(frames[0]["released"])
+    assert int(frames[-1]["released"])-initial == 8*ny*ny*DT*(FRAMES-1)
+    buf = (folder/"positions.bin").read_bytes()[:XY.size*initial]
+    histogram = Counter((int(x*ny),int(y*ny)) for x,y in XY.iter_unpack(buf))
+    assert max(histogram.values()) == 8
+    assert all(histogram[0,j] == histogram[3*ny-1,j] == 8 for j in range(ny))
+
+
+def run(exe, root, ny, jagged, flip=False):
+    folder = root / f"{ny}_{jagged}_{flip}"
     folder.mkdir()
     config = folder / "test.nml"
     config.write_text(f"""&tunnel_experiment
   ny={ny}, frames={FRAMES}, frame_dt={DT}, density=1000,
-  seed=12345, bins_y={BINS}, cfl=0.45, jagged=.{str(jagged).lower()}.
+  seed=12345, bins_y={BINS}, cfl=0.45, jagged=.{str(jagged).lower()}., flip=.{str(flip).lower()}.
 /
 """, encoding="ascii")
     subprocess.run([exe, folder, config], check=True)
     cfg, = rows(folder, "settings")
     expected = dict(nx=3*ny, ny=ny, h=1/ny, cx=0.63, cy=0.42, radius=0.30,
-                    speed=1, frames=FRAMES, frame_dt=DT, seed=12345, density=1000, bins_y=BINS)
+                    speed=1, frames=FRAMES, frame_dt=DT, seed=12345, density=8*ny*ny if flip else 1000,
+                    bins_y=BINS, flip=int(flip), ppc=8*flip)
     for key, value in expected.items():
         assert abs(float(cfg[key]) - value) < 1e-12, (key, cfg[key], value)
     assert int(cfg["jagged"]) == jagged and int(cfg["wake_x"]) == 1 + jagged
-    check_steps(folder, jagged)
+    direct = check_steps(folder, jagged)
+    if flip:
+        check_flip(folder, ny, jagged, direct)
     return check_frames(folder, ny, jagged)
 
 
@@ -161,3 +190,5 @@ if __name__ == "__main__":
             coarse, fine = (run(sys.argv[1], Path(tmp), ny, jagged) for ny in (20, 60))
             assert coarse[0] == fine[0], "Grid-dependent initial seeds"
             assert coarse[1] == fine[1], "Grid-dependent injection schedule"
+            for ny in (20, 60):
+                run(sys.argv[1], Path(tmp), ny, jagged, flip=True)

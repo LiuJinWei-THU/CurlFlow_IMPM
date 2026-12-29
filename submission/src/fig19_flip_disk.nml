@@ -1,0 +1,6 @@
+! Figure 19, pure FLIP. bins_y = 0 uses one analysis bin per MAC cell.
+&tunnel_experiment
+  ny = 20, jagged = .false., flip = .true., speed = 1.0
+  frames = 361, frame_dt = 0.025, cfl = 0.50, div_tol = 1.0e-11
+  seed = 190217, bins_y = 0
+/

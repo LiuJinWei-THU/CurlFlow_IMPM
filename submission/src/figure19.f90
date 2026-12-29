@@ -1,5 +1,5 @@
-! Figure 19 (passive particles). H = 1, L = 3. One projected Euler flow per
-! resolution, paired tracers with identical release times and collision policy.
+! Figure 19. One shared Euler flow for passive tracers, two independent
+! FLIP flows. The methods use identical arrivals, time steps and contacts.
 program figure19
    use iso_fortran_env, only: real32
    use ieee_arithmetic, only: ieee_is_finite
@@ -7,25 +7,32 @@ program figure19
    use blue_noise, only: seed_disk
    use disk_grid, only: disk_field,init_geometry,in_obstacle
    use tunnel_flow, only: init_tunnel,step_tunnel
-   use disk_direct, only: direct_samples,prepare_direct
+   use disk_direct, only: direct_samples,prepare_direct,sample_direct
    use disk_curl, only: disk_stream,recover_disk
    use disk_trace, only: next_point,ongoing,halted,exited
+   use flip_transfer, only: flip_stats,seed_flip,step_flip,ppc
    implicit none
    integer :: ny=20,frames=361,density=22500,seed=190217,bins_y=60
    real(dp) :: cx=0.63_dp,cy=0.42_dp,radius=0.30_dp,speed=1._dp
    real(dp) :: frame_dt=0.025_dp,cfl=0.5_dp,div_tol=1.e-11_dp
-   logical :: jagged=.false.
-   namelist /tunnel_experiment/ ny,cx,cy,radius,speed,frames,frame_dt,cfl,div_tol,density,seed,bins_y,jagged
+   logical :: jagged=.false.,flip=.false.
+   namelist /tunnel_experiment/ ny,cx,cy,radius,speed,frames,frame_dt,cfl,div_tol,density,seed,bins_y,jagged,flip
    character(1024) :: folder,config
    character, parameter :: method(2)=['a','c']  ! use the Figure 9 halt policy for both
-   type(disk_field) :: g
-   type(direct_samples) :: b
-   type(disk_stream) :: s
-   integer :: out,steps,stats,stream,ios,n,frame,step,group,k
+   type :: flow_state
+      type(disk_field) :: grid
+      type(direct_samples) :: direct
+      type(disk_stream) :: curl
+      type(flip_stats) :: transfer
+      real(dp) :: change=0
+      integer :: steps
+   end type
+   type(flow_state) :: flow(2)
+   integer :: out,stats,stream,ios,n,frame,step,group,k,cases
    integer :: active(2),hits(2),escaped(2),wake_x
    integer, allocatable :: status(:,:)
-   real(dp) :: h,t,dt,target,bound,change,empty(2)
-   real(dp), allocatable :: pos(:,:,:),born(:)
+   real(dp) :: h,t,dt,target,bound,empty(2)
+   real(dp), allocatable :: pos(:,:,:),born(:),velocity(:,:,:)
    real(real32), allocatable :: buf(:,:)
    logical, allocatable :: filled(:,:)
 
@@ -47,37 +54,59 @@ program figure19
    end if
    if (.not.all(ieee_is_finite([cx,cy,radius,speed,frame_dt,cfl,div_tol]))) error stop 'Nonfinite parameter'
    if (min(speed,frame_dt,cfl,div_tol,radius)<=0.or.cfl>1.or.frames<2) error stop 'Invalid time or solver parameters'
-   if (ny<8.or.ny>512.or.density<1.or.bins_y<1.or.bins_y>4096.or.cx+radius>1) &
+   if (ny<8.or.ny>512) error stop 'Invalid grid size'
+   if (flip) density=ppc*ny*ny
+   if (bins_y==0) bins_y=ny
+   if (density<1.or.bins_y<1.or.bins_y>4096.or.(.not.jagged.and.cx+radius>1)) &
       error stop 'Invalid size or obstacle overlaps wake sample region'
    h=1._dp/ny
    wake_x=merge(2,1,jagged)
-   call init_tunnel(g,3*ny,ny,h,[cx,cy],radius,speed,div_tol,jagged)
-   call seed_tunnel()
-   call open_output()
+   cases=merge(2,1,flip)
+   call init_tunnel(flow(1)%grid,3*ny,ny,h,[cx,cy],radius,speed,div_tol,jagged)
+   if (flip) flow(2)%grid=flow(1)%grid
+   call seed_tunnel(flow(1)%grid)
+   call open_output(flow(1)%grid)
    allocate(filled((3-wake_x)*bins_y,bins_y),buf(2,n))
    step=0
    t=0
-   call prepare_direct(g,b)
-   call recover_disk(g,s)
-   call record_step(0._dp,0._dp,0._dp)
+   do group=1,cases
+      call prepare_direct(flow(group)%grid,flow(group)%direct)
+      call recover_disk(flow(group)%grid,flow(group)%curl)
+      call record_step(flow(group),0._dp,0._dp)
+   end do
+   if (flip) then
+      allocate(velocity(2,n,2))
+      do k=1,n
+         velocity(:,k,1)=[speed,0._dp]
+         if (born(k)<=0) velocity(:,k,1)=sample_direct(flow(1)%grid,flow(1)%direct,pos(:,k,1))
+      end do
+      velocity(:,:,2)=velocity(:,:,1)
+   end if
    do frame=1,frames
       target=(frame-1)*frame_dt
       do while(t<target)
          ! Limit characteristic displacement by the largest MAC component.
          ! Split the remaining output interval evenly to avoid tiny last steps.
-         bound=max(maxval(abs(g%u)),maxval(abs(g%v)))
+         bound=0
+         do group=1,cases
+            associate(g=>flow(group)%grid)
+               bound=max(bound,maxval(abs(g%u)),maxval(abs(g%v)))
+            end associate
+         end do
          dt=(target-t)/max(1,ceiling((target-t)*bound/(cfl*h)))
-         call step_tunnel(g,b,dt,div_tol)
-         ! b includes extrapolated samples inside the solid, g does not.
-         change=max(maxval(abs(g%u-b%u(:,0:ny-1)),mask=g%au>0), &
-                    maxval(abs(g%v-b%v(0:g%nx-1,:)),mask=g%av>0))
-         call prepare_direct(g,b)
-         call recover_disk(g,s)
-         call move_particles(t,t+dt)
+         if (dt<=epsilon(t)*max(1._dp,t)) error stop 'Tunnel time step underflow'
+         do group=1,cases
+            call advance(flow(group),group)
+         end do
+         do group=1,2
+            call move_particles(flow(min(group,cases)),group,t,t+dt)
+         end do
          t=t+dt
          if (target-t<=32*epsilon(t)*max(frame_dt,target)) t=target
          step=step+1
-         call record_step(dt,dt*bound/h,change)
+         do group=1,cases
+            call record_step(flow(group),dt,dt*bound/h)
+         end do
       end do
       do group=1,2
          call snapshot(group)
@@ -87,14 +116,36 @@ program figure19
       if (frame==1.or.mod(frame-1,10)==0.or.frame==frames) then
          print '(a,i4,a,i6,a,f7.3,a,2i7,a,2f9.5)', 'Frame ',frame,'  step ',step,'  t ',t,'  hits ',hits,'  empty ',empty
          flush(stats)
-         flush(steps)
+         do group=1,cases
+            flush(flow(group)%steps)
+         end do
       end if
    end do
-   close(steps)
+   do group=1,cases
+      close(flow(group)%steps)
+   end do
    close(stats)
    close(stream)
 contains
-   subroutine seed_tunnel()
+   subroutine advance(f,j)
+      type(flow_state), intent(inout) :: f
+      integer, intent(in) :: j
+      associate(g=>f%grid,b=>f%direct)
+         if (flip) then
+            call step_flip(g,b,dt,div_tol,t,born,status(:,j),pos(:,:,j),velocity(:,:,j),f%transfer)
+         else
+            call step_tunnel(g,b,dt,div_tol)
+         end if
+         ! Compare only open faces. The old array includes slip extensions.
+         f%change=max(maxval(abs(g%u-b%u(:,0:ny-1)),mask=g%au>0), &
+                      maxval(abs(g%v-b%v(0:g%nx-1,:)),mask=g%av>0))
+         call prepare_direct(g,b)
+         call recover_disk(g,f%curl)
+      end associate
+   end subroutine
+
+   subroutine seed_tunnel(g)
+      type(disk_field), intent(in) :: g
       ! A single blue-noise strip extends upstream by U*T. Map every upstream
       ! point to its exact arrival time, independent of the grid and CFL.
       real(dp), allocatable :: seeds(:,:)
@@ -103,11 +154,16 @@ contains
       real(dp) :: travel,r
       travel=speed*frame_dt*(frames-1)
       if ((3+travel)*density>1.e7_dp) error stop 'Reduce seed density or run duration'
-      total=nint((3+travel)*density)
-      allocate(seeds(2,total))
-      call seed_disk(seeds,seed,r,3+travel)
-      seeds(1,:)=seeds(1,:)-travel
-      if (jagged) then
+      if (flip) then
+         call seed_flip(g,travel,seed,seeds)
+         total=size(seeds,2)
+      else
+         total=nint((3+travel)*density)
+         allocate(seeds(2,total))
+         call seed_disk(seeds,seed,r,3+travel)
+         seeds(1,:)=seeds(1,:)-travel
+      end if
+      if (jagged.and..not.flip) then
          ! Concave corners can be cut on either side of the analytic wall.
          ! Seed the common fluid of the two target polygons on both grids.
          other_ny=merge(60,20,ny==20)
@@ -115,7 +171,9 @@ contains
       end if
       n=0
       do i=1,total
-         if (jagged) then
+         if (flip) then
+            if (seeds(1,i)<-travel.or.in_obstacle(g,seeds(:,i))) cycle
+         else if (jagged) then
             if (in_obstacle(g,seeds(:,i)).or.in_obstacle(other,seeds(:,i))) cycle
          else
             if (sum((seeds(:,i)-g%center)**2)<=radius**2) cycle
@@ -131,19 +189,20 @@ contains
       status=ongoing
    end subroutine
 
-   subroutine move_particles(start,finish)
+   subroutine move_particles(f,j,start,finish)
+      type(flow_state), intent(in) :: f
+      integer, intent(in) :: j
       real(dp), intent(in) :: start,finish
       real(dp) :: next(2),elapsed,interval
-      integer :: i,j
-      do j=1,2
-         do i=1,n
-            if (status(i,j)/=ongoing.or.born(i)>=finish) cycle
-            interval=finish-max(start,born(i))
-            call next_point(g,b,s,method(j),pos(:,i,j),interval,next,elapsed,status(i,j))
-            if (.not.all(ieee_is_finite(next)).or.any(next< -1.e-11_dp).or.next(2)>1+1.e-11_dp) &
-               error stop 'Invalid particle position'
-            pos(:,i,j)=next
-         end do
+      integer :: i
+      do i=1,n
+         if (status(i,j)/=ongoing.or.born(i)>=finish) cycle
+         interval=finish-max(start,born(i))
+         call next_point(f%grid,f%direct,f%curl,method(j),pos(:,i,j),interval,next,elapsed,status(i,j))
+         if (.not.all(ieee_is_finite(next)).or.any(next< -1.e-11_dp).or.next(2)>1+1.e-11_dp) &
+            error stop 'Invalid particle position'
+         pos(:,i,j)=next
+         if (flip.and.status(i,j)==halted) velocity(:,i,j)=0
       end do
    end subroutine
 
@@ -173,14 +232,16 @@ contains
       write(stream) buf(:,1:m)
    end subroutine
 
-   subroutine open_output()
+   subroutine open_output(g)
+      type(disk_field), intent(in) :: g
       integer :: i
       open(newunit=out,file=trim(folder)//'/settings.nml',status='replace',action='write')
       write(out,nml=tunnel_experiment)
       close(out)
       open(newunit=out,file=trim(folder)//'/settings.csv',status='replace',action='write')
-      write(out,'(a)') 'nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y,jagged,wake_x'
-      write(out,'(*(g0,:,","))') g%nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y,merge(1,0,jagged),wake_x
+      write(out,'(a)') 'nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y,jagged,wake_x,flip,ppc'
+      write(out,'(*(g0,:,","))') g%nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y, &
+           merge(1,0,jagged),wake_x,merge(1,0,flip),merge(ppc,0,flip)
       close(out)
       open(newunit=out,file=trim(folder)//'/segments.csv',status='replace',action='write')
       write(out,'(a)') 'x1,y1,x2,y2,body'
@@ -192,16 +253,29 @@ contains
            access='stream',form='unformatted')
       open(newunit=stats,file=trim(folder)//'/frames.csv',status='replace',action='write')
       write(stats,'(a)') 'frame,time,released,active_b,hit_b,exit_b,empty_b,active_c,hit_c,exit_c,empty_c'
-      open(newunit=steps,file=trim(folder)//'/steps.csv',status='replace',action='write')
-      write(steps,'(a)',advance='no') 'step,time,dt,cfl,div_before,div_after,face_error,wall_spread,wall_psi,'// &
-                         'velocity_change,backsolves,wake_vorticity_rms,flux_error'
-      write(steps,'(a)') trim(merge(',lower_psi,gap_flux','                   ',jagged))
+      do i=1,cases
+         call open_steps(flow(i)%steps,merge('/steps.csv  ','/steps_c.csv',i==1))
+      end do
    end subroutine
 
-   subroutine record_step(delta,courant,dv)
-      real(dp), intent(in) :: delta,courant,dv
+   subroutine open_steps(unit,suffix)
+      integer, intent(out) :: unit
+      character(*), intent(in) :: suffix
+      character(300) :: header
+      open(newunit=unit,file=trim(folder)//trim(suffix),status='replace',action='write')
+      header='step,time,dt,cfl,div_before,div_after,face_error,wall_spread,wall_psi,'// &
+             'velocity_change,backsolves,wake_vorticity_rms,flux_error'
+      if (jagged) header=trim(header)//',lower_psi,gap_flux'
+      if (flip) header=trim(header)//',contributors,empty_cells,fallback_faces,peak_speed,mean_energy'
+      write(unit,'(a)') trim(header)
+   end subroutine
+
+   subroutine record_step(f,delta,courant)
+      type(flow_state), intent(in) :: f
+      real(dp), intent(in) :: delta,courant
       real(dp) :: flux_error,omega2,gap
       integer :: i,j,j1,j2
+      associate(g=>f%grid,s=>f%curl,steps=>f%steps,dv=>f%change)
       ! All MAC stencils at interior nodes of the wake window are in fluid.
       omega2=0
       do j=1,ny-1
@@ -219,9 +293,14 @@ contains
          if (j1<0.or.j1>=j2) error stop 'Unresolved gap at x=H'
          gap=h*sum(g%au(i,j1:j2-1)*g%u(i,j1:j2-1))
          if (abs(gap-(s%wall-s%wall_lower))>1.e-8_dp*speed) error stop 'Inconsistent gap flux'
-         write(steps,'(",",g0,",",g0)') s%wall_lower,gap
-      else
-         write(steps,'(a)') ''
+         write(steps,'(",",g0,",",g0)',advance='no') s%wall_lower,gap
       end if
+      if (flip) then
+         associate(a=>f%transfer)
+            write(steps,'(5(",",g0))',advance='no') a%contributors,a%empty_cells,a%fallback_faces,a%peak_speed,a%mean_energy
+         end associate
+      end if
+      write(steps,'(a)') ''
+      end associate
    end subroutine
 end program

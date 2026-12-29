@@ -7,7 +7,7 @@ module tunnel_flow
    use disk_trace, only: first_contact
    implicit none
    private
-   public :: init_tunnel,step_tunnel
+   public :: init_tunnel,step_tunnel,advect_tunnel,project_tunnel
 contains
    subroutine init_tunnel(g,nx,ny,h,center,radius,speed,tol,jagged)
       type(disk_field), intent(out) :: g
@@ -67,7 +67,7 @@ contains
                a(0,k)=diag
             end do
          end do
-         ! Banded Cholesky A = L L^T, computed only once for the fixed disk.
+         ! Banded Cholesky A = L L^T, computed once per fixed geometry.
          do k=1,n
             if (a(0,k)<=0.or..not.ieee_is_finite(a(0,k))) error stop 'Singular tunnel pressure operator'
             a(0,k)=sqrt(a(0,k))
@@ -103,6 +103,10 @@ contains
       real(dp), allocatable :: rhs(:,:),p(:)
       nx=g%nx
       ny=g%ny
+      g%u(0,:)=g%speed
+      g%u(nx,:)=g%speed
+      g%v(:,0)=0
+      g%v(:,ny)=0
       allocate(rhs(0:nx-1,0:ny-1),p(0:size(g%factor,2)))
       call disk_divergence(g,rhs)
       g%div_before=maxval(abs(rhs))
@@ -142,17 +146,30 @@ contains
       type(disk_field), intent(inout) :: g
       type(direct_samples), intent(in) :: b
       real(dp), intent(in) :: dt,tol
-      real(dp) :: x(2),q(2),v(2)
-      integer :: i,j
       if (.not.g%horizontal.or..not.allocated(g%factor)) error stop 'Tunnel has not been initialized'
       if (min(dt,tol)<=0.or..not.all(ieee_is_finite([dt,tol]))) error stop 'Invalid tunnel step'
+      call advect_tunnel(g,b,dt)
+      call project_tunnel(g,tol)
+   end subroutine
+
+   ! FLIP requests only the unsupported faces. Passive advection updates all.
+   subroutine advect_tunnel(g,b,dt,missing_u,missing_v)
+      type(disk_field), intent(inout) :: g
+      type(direct_samples), intent(in) :: b
+      real(dp), intent(in) :: dt
+      logical, intent(in), optional :: missing_u(0:,0:),missing_v(0:,0:)
+      real(dp) :: x(2),q(2),v(2)
+      integer :: i,j
       ! b contains the entire old velocity, including its slip extension.
-      ! A partially open face can have its nominal MAC centre in the disk.
+      ! A partially open face can have its nominal MAC centre in a solid.
       ! Start that characteristic at the open midpoint q, then transfer the
       ! displacement to the regular lattice so zero dt reproduces b exactly.
       do j=0,g%ny-1
          do i=1,g%nx-1
             if (g%au(i,j)<=0) cycle
+            if (present(missing_u)) then
+               if (.not.missing_u(i,j)) cycle
+            end if
             x=g%h*[real(i,dp),j+0.5_dp]
             q=x
             if (g%au(i,j)<0.5_dp) q(2)=x(2)+sign(0.5_dp*g%h*(1-g%au(i,j)),g%phi(i,j+1))
@@ -163,6 +180,9 @@ contains
       do j=1,g%ny-1
          do i=0,g%nx-1
             if (g%av(i,j)<=0) cycle
+            if (present(missing_v)) then
+               if (.not.missing_v(i,j)) cycle
+            end if
             x=g%h*[i+0.5_dp,real(j,dp)]
             q=x
             if (g%av(i,j)<0.5_dp) q(1)=x(1)+sign(0.5_dp*g%h*(1-g%av(i,j)),g%phi(i+1,j))
@@ -170,11 +190,6 @@ contains
             g%v(i,j)=v(2)
          end do
       end do
-      g%u(0,:)=g%speed
-      g%u(g%nx,:)=g%speed
-      g%v(:,0)=0
-      g%v(:,g%ny)=0
-      call project_tunnel(g,tol)
    end subroutine
 
    ! Kutta RK3 backtrace. Clip every stage from q at its first crossing of
