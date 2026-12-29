@@ -14,36 +14,57 @@ contains
       real(dp), intent(in) :: x(2),y(2)
       logical, intent(out) :: hit
       real(dp), intent(out) :: fraction
-      real(dp) :: edge(2),n(2),d0,d1,a,b,tol
-      integer :: k
+      real(dp) :: edge(2),a,tol
+      integer :: k,i,j,lo(2),hi(2)
       hit=.false.
       fraction=1
+      tol=64*epsilon(g%h)*g%h*max(g%nx,g%ny)
+      if (g%jagged) then
+         ! Visit all cut cells in the chord's box, including ties on grid
+         ! lines. A long chord may cross several teeth and end in fluid.
+         lo=max(0,floor((min(x,y)-tol)/g%h))
+         hi=min([g%nx-1,g%ny-1],floor((max(x,y)+tol)/g%h))
+         do j=lo(2),hi(2)
+            do i=lo(1),hi(1)
+               k=g%cut(i,j)
+               if (k>0) call intersect(k,hit,fraction)
+            end do
+         end do
+         return
+      end if
       if (any(max(x,y)<g%center-g%radius).or.any(min(x,y)>g%center+g%radius)) return
       ! Every cut segment lies inside the analytic circle. Exclude a chord
       ! if even its closest point is outside (especially useful for Figure 19).
       edge=y-x
       a=max(0._dp,min(1._dp,dot_product(g%center-x,edge)/max(sum(edge**2),tiny(g%h))))
       if (sum((x+a*edge-g%center)**2)>(g%radius+64*epsilon(g%h)*g%h*max(g%nx,g%ny))**2) return
-      tol=64*epsilon(g%h)*g%h*max(g%nx,g%ny)
       do k=1,g%nseg
+         call intersect(k,hit,fraction)
+      end do
+   contains
+      pure subroutine intersect(k,hit,fraction)
+         integer, intent(in) :: k
+         logical, intent(inout) :: hit
+         real(dp), intent(inout) :: fraction
+         real(dp) :: edge(2),n(2),d0,d1,a,b
          edge=g%p2(:,k)-g%p1(:,k)
          n=[edge(2),-edge(1)]/norm2(edge)
          d0=dot_product(x-g%p1(:,k),n)
          d1=dot_product(y-g%p1(:,k),n)
          ! Ignore departure from a previous contact and tangential travel.
-         if (d0< -tol.or.d1>tol) cycle
+         if (d0< -tol.or.d1>tol) return
          if (d1>= -tol) then
-            if (d0<=tol) cycle
+            if (d0<=tol) return
             a=1
          else
             a=max(0._dp,d0/(d0-d1))
          end if
-         if (a>fraction) cycle
+         if (a>fraction) return
          b=dot_product(x+a*(y-x)-g%p1(:,k),edge)/norm2(edge)
-         if (b< -tol.or.b>norm2(edge)+tol) cycle
+         if (b< -tol.or.b>norm2(edge)+tol) return
          hit=.true.
          fraction=a
-      end do
+      end subroutine
    end subroutine
 
    pure subroutine next_point(g,b,s,mode,x,dt,y,elapsed,event)

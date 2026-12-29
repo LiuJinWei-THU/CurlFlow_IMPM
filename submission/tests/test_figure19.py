@@ -1,4 +1,4 @@
-"""Two short Fig. 19 tunnel runs, checked independently with the standard library."""
+"""Short Fig. 19 tunnel runs, checked independently with the standard library."""
 from collections import Counter
 import csv
 import math
@@ -18,8 +18,8 @@ def rows(folder, name):
         return list(csv.DictReader(stream, skipinitialspace=True))
 
 
-def check_steps(folder):
-    steps = rows(folder, "steps")
+def check_steps(folder, jagged, filename="steps"):
+    steps = rows(folder, filename)
     times = []
     changes = []
     elapsed = 0.0
@@ -37,13 +37,16 @@ def check_steps(folder):
         assert all(0 <= s[k] < 1e-10 for k in ("div_after", "wall_spread", "face_error", "flux_error")), row
         assert s["backsolves"] >= 1 and s["wake_vorticity_rms"] >= 0, row
         assert 0 < s["wall_psi"] < 1, row
+        if jagged:
+            assert 0 < s["lower_psi"] < s["wall_psi"] and s["gap_flux"] > 0.01, row
+            assert abs(s["wall_psi"]-s["lower_psi"]-s["gap_flux"]) < 1e-11, row
     assert abs(elapsed - (FRAMES - 1)*DT) < 1e-12
     assert all(any(abs(t - i*DT) < 1e-12 for t in times) for i in range(FRAMES))
     assert sum(c > 1e-9 for c in changes) >= 2, "Frozen field after initial projection"
     assert abs(float(steps[-1]["wall_psi"])-float(steps[0]["wall_psi"])) > 1e-6
 
 
-def wall_classifier(folder):
+def wall_classifier(folder, jagged):
     # Ray parity works with unordered cut edges. Only the boundary distance
     # admits a tolerance, for positions rounded to binary32 in the stream.
     edges = [tuple(float(r[k]) for k in ("x1", "y1", "x2", "y2"))
@@ -68,12 +71,21 @@ def wall_classifier(folder):
                 inside = not inside
         return "solid" if inside else "fluid"
 
-    assert classify(0.63, 0.42) == "solid"
+    if jagged:
+        assert classify(1.02, 0.62) == classify(1.02, 0.32) == "solid"
+        assert classify(1.02, 0.47) == "fluid"
+        for body in (1, 2):
+            subset = [e for e, r in zip(edges, rows(folder, "segments")) if int(r["body"]) == body]
+            assert len(subset) > 12
+            assert Counter((a,b) for a,b,_,_ in subset) == Counter((c,d) for _,_,c,d in subset)
+    else:
+        assert classify(0.63, 0.42) == "solid"
     return classify
 
 
-def check_frames(folder, ny):
-    classify = wall_classifier(folder)
+def check_frames(folder, ny, jagged):
+    classify = wall_classifier(folder, jagged)
+    wake = 2 if jagged else 1
     frames = rows(folder, "frames")
     assert len(frames) == FRAMES
     releases = []
@@ -107,11 +119,11 @@ def check_frames(folder, ny):
                         contacts[x, y] += 1
                     else:
                         assert location != "solid", (ny, i, m, "penetration", x, y)
-                        if x >= 1:
-                            occupied.add((int((x-1)*BINS), min(BINS-1, int(y*BINS))))
+                    if x >= wake:
+                        occupied.add((int((x-wake)*BINS), min(BINS-1, int(y*BINS))))
                 assert not (stopped[m] - contacts), (ny, i, m, "halted particle moved")
                 stopped[m] = contacts
-                empty = 1 - len(occupied)/(2*BINS*BINS)
+                empty = 1 - len(occupied)/((3-wake)*BINS*BINS)
                 assert abs(float(row["empty_"+m]) - empty) < 1e-10, (row, m, empty)
             if i == 0:
                 assert groups[0] == groups[1], "Different initial particle positions"
@@ -123,13 +135,13 @@ def check_frames(folder, ny):
     return initial, releases
 
 
-def run(exe, root, ny):
-    folder = root / str(ny)
+def run(exe, root, ny, jagged):
+    folder = root / f"{ny}_{jagged}"
     folder.mkdir()
     config = folder / "test.nml"
     config.write_text(f"""&tunnel_experiment
   ny={ny}, frames={FRAMES}, frame_dt={DT}, density=1000,
-  seed=12345, bins_y={BINS}, cfl=0.45
+  seed=12345, bins_y={BINS}, cfl=0.45, jagged=.{str(jagged).lower()}.
 /
 """, encoding="ascii")
     subprocess.run([exe, folder, config], check=True)
@@ -138,12 +150,14 @@ def run(exe, root, ny):
                     speed=1, frames=FRAMES, frame_dt=DT, seed=12345, density=1000, bins_y=BINS)
     for key, value in expected.items():
         assert abs(float(cfg[key]) - value) < 1e-12, (key, cfg[key], value)
-    check_steps(folder)
-    return check_frames(folder, ny)
+    assert int(cfg["jagged"]) == jagged and int(cfg["wake_x"]) == 1 + jagged
+    check_steps(folder, jagged)
+    return check_frames(folder, ny, jagged)
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        coarse, fine = (run(sys.argv[1], Path(tmp), ny) for ny in (20, 60))
-        assert coarse[0] == fine[0], "Grid-dependent initial seeds"
-        assert coarse[1] == fine[1], "Grid-dependent injection schedule"
+        for jagged in (False, True):
+            coarse, fine = (run(sys.argv[1], Path(tmp), ny, jagged) for ny in (20, 60))
+            assert coarse[0] == fine[0], "Grid-dependent initial seeds"
+            assert coarse[1] == fine[1], "Grid-dependent injection schedule"

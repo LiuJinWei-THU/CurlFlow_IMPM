@@ -1,4 +1,4 @@
-! Figure 19, first row. The Euler mesh evolves; only the obstacle is fixed.
+! Figure 19. The Euler mesh evolves; only the obstacles are fixed.
 module tunnel_flow
    use ieee_arithmetic, only: ieee_is_finite
    use mac_grid, only: dp
@@ -9,11 +9,12 @@ module tunnel_flow
    private
    public :: init_tunnel,step_tunnel
 contains
-   subroutine init_tunnel(g,nx,ny,h,center,radius,speed,tol)
+   subroutine init_tunnel(g,nx,ny,h,center,radius,speed,tol,jagged)
       type(disk_field), intent(out) :: g
       integer, intent(in) :: nx,ny
       real(dp), intent(in) :: h,center(2),radius,speed,tol
-      call init_geometry(g,nx,ny,h,center,radius,speed,tol)
+      logical, intent(in), optional :: jagged
+      call init_geometry(g,nx,ny,h,center,radius,speed,tol,jagged)
       g%horizontal=.true.
       g%u=merge(speed,0._dp,g%au>0)
       g%v=0

@@ -1,0 +1,6 @@
+! Figure 19, passive tracers past two stationary jagged strips.
+&tunnel_experiment
+  ny = 20, jagged = .true., speed = 1.0
+  frames = 361, frame_dt = 0.025, cfl = 0.50, div_tol = 1.0e-11
+  density = 22500, seed = 190217, bins_y = 60
+/

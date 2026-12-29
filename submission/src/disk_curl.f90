@@ -1,7 +1,7 @@
 ! Figures 9 and 19: integrate the open fluxes, then correct the interpolated trace.
 module disk_curl
    use mac_grid, only: dp
-   use disk_grid, only: disk_field,closest_wall
+   use disk_grid, only: disk_field,closest_wall,near_wall
    use field_sampling, only: stream_grid,quadratic
    implicit none
    private
@@ -9,7 +9,7 @@ module disk_curl
 
    type :: disk_stream
       type(stream_grid) :: nodes
-      real(dp) :: wall,wall_spread,face_error
+      real(dp) :: wall,wall_lower,wall_spread,face_error
    end type
 contains
    subroutine recover_disk(g,s)
@@ -45,12 +45,20 @@ contains
          ! Check the unswept edges and all independent wall values BEFORE
          ! assigning a common constant. A zero-length solid edge carries no flux.
          associate(q=>p(0:nx,0:ny))
-            s%wall=sum(q,mask=g%phi<=0)/count(g%phi<=0)
-            s%wall_spread=maxval(abs(q-s%wall),mask=g%phi<=0)
+            s%wall=sum(q,mask=g%body==1)/count(g%body==1)
+            s%wall_spread=maxval(abs(q-s%wall),mask=g%body==1)
+            s%wall_lower=s%wall
+            if (g%jagged) then
+               s%wall_lower=sum(q,mask=g%body==2)/count(g%body==2)
+               s%wall_spread=max(s%wall_spread,maxval(abs(q-s%wall_lower),mask=g%body==2))
+            end if
             err=max(s%face_error*g%h,s%wall_spread,err)
             scale=max(abs(opposite),g%h)
-            if (err>1.e-8_dp*scale) error stop 'Disk sweep violates flux compatibility'
-            where (g%phi<=0) q=s%wall
+            if (err>1.e-8_dp*scale) error stop 'Stream sweep violates flux compatibility'
+            where (g%body==1) q=s%wall
+            if (g%jagged) then
+               where (g%body==2) q=s%wall_lower
+            end if
          end associate
          ! Linear continuation through the open ends. Odd reflection about
          ! each side wall's own constant, including the corner ghosts.
@@ -101,15 +109,15 @@ contains
       real(dp), intent(out) :: vel(2)
       real(dp), intent(out), optional :: value
       real(dp) :: val,grad(2),cp(2),n(2),jac(2,2),d,r,w,offset,base,dwall(2)
+      integer :: body
       call spline_value(s%nodes,x,val,grad)
-      ! All polygon segments lie inside the analytic circle.
-      if (sum((x-g%center)**2)<=(g%radius+g%h)**2) then
-         call closest_wall(g,x,cp,n,jac,d)
+      if (near_wall(g,x)) then
+         call closest_wall(g,x,cp,n,jac,d,body)
          if (d<g%h) then
             call spline_value(s%nodes,cp,base,dwall)
             r=max(0._dp,d/g%h)
             w=(1-r)**2*(1+2*r)
-            offset=s%wall-base
+            offset=merge(s%wall,s%wall_lower,body==1)-base
             ! Eq. (13): differentiate both the closest point and smoothstep.
             val=val+w*offset
             grad=grad-w*matmul(transpose(jac),dwall)-offset*(6*r*(1-r)/g%h)*n
