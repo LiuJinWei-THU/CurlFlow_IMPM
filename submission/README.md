@@ -178,7 +178,7 @@ CTest 同时覆盖两个算例。图 17 保留 5 个 Fortran 测试，检查压�
 - `positions.bin` 为无记录头的本机字节序 real64 流，Fortran 数组顺序是 (坐标分量, 粒子, 组, 已保存帧)。双线性在前，Curl-Flow 在后。完整轨迹约 119 MiB，改为 `save_all=.false.` 只保存展示帧坐标，仍输出逐帧统计，但不能生成完整演示。
 - GitHub 仅包含源码、测试、配置和运行说明。构建目录、结果、演示、报告和独立提交的 AI 日志及历史文件保留在本地。
 
-## 工具和依赖
+## 图 9 与图 17 的工具和依赖
 
 | 名称与来源 | 用途 |
 |---|---|
@@ -186,3 +186,23 @@ CTest 同时覆盖两个算例。图 17 保留 5 个 Fortran 测试，检查压�
 | [Python](https://www.python.org/) | 本机 3.13.9，标准库负责独立回读验证、批量调用和离线演示封装。 |
 | [NumPy](https://numpy.org/)、[Matplotlib](https://matplotlib.org/) | 本机 2.3.5、3.10.6，仅读取已生成的数值结果、复核统计及绘图。无中文字体时绘图自动改用英文。 |
 | [ParaView](https://www.paraview.org/) 和 [VTK](https://vtk.org/)（可选） | 本机 ParaView 6.1.1 的 pvpython 包含 Python 3.12.7、NumPy 1.26.4、VTK 9.6.2。用于导出 VTK XML 数据、保存视图和回读验证。 |
+
+## IMPM 顶盖驱动方腔的冻结帧诊断
+
+在 `submission` 下运行。需另备已有的 MPM3D-F90 可执行文件，支持 `IMPM_CAVITY_LID` 和 `IMPM_DIAGNOSTIC_STEPS`，输出四阶段节点速度及更新前后的物质点坐标（小端 int32、real64 无记录头的流格式）。下面的第一条运行命令采用本地项目的路径，可按实际位置修改。GitHub 只提供这一实验的驱动、离线分析、测试及说明。已有完整诊断文件时可直接从离线分析开始。独立测试无需求解器。
+
+```powershell
+python -m pip install -r requirements-cavity.txt
+python -B src/cavity_case.py ../MPMsolver/channel_2d/build/mpm3d-f90.exe results/cavity_re100
+python -B src/cavity_frozen.py results/cavity_re100
+python -B src/cavity_plot.py results/cavity_re100
+python -B tests/test_cavity_frozen.py -v
+```
+
+- 首次运行请指定新的结果目录。驱动生成输入并启动原程序，保留其物质点推进和压力算法。方腔边长 1 m、顶盖速度 1 m/s、密度 1000 kg/m³、动力黏度 10 Pa·s，Re = 100。网格 32 × 1 × 32，共 4096 个物质点，时间步 1/512 s。两顶角节点静止。只用第 5120 步施加完壁速的瞬时场，早期帧用于检查帧间变化。
+- A 直接对中面节点速度作双线性插值，并用原程序保存的末步坐标回放核对。B、C0、C1 共用按边端点平均并做过一次离线 MAC 投影的面速度。B 分量双线性插值，切向虚拟值取两倍壁速减内侧值。C0 对奇延拓的节点流函数作二次 B 样条重构，取旋转梯度。C1 在一格内修正流函数斜率，先侧壁再底壁与顶盖，含角区交叉项。
+- 顶盖共同参照速度为 g = r²(3 − 2r) m/s，r = min(x/h, (1 − x)/h, 1)。A、B 原始过渡为 r。另输出 A_matched、B_matched，分别在一格和半格内线性衰减水平补偿 g − r，供相同顶角速度下复核。
+- `run.json` 和 `projection.json` 保存算例、程序及快照校验信息和投影检查，`snapshots.csv` 保存时间及帧间变化。`metrics.csv` 中 div_rms 是全域面积加权散度，particle_div_rms 是 4096 个物质点位置的等权散度。lid_rms、lid_flat_rms、lid_linear_rms 分别对照平滑目标、顶盖匀速段和线性过渡。fixed_max 是三面静壁最大切向误差，normal_max 是四壁最大法向误差。
+- `rings.csv` 给出五个被动微团在多种描边点数和步长下的末态面积变化率及采样峰值，单位为 %。主结果取 4096 个边界点、2048 个 RK3 子步、1 s、129 个采样时刻。`curves.npz` 保存剖面、面积历程及末态多边形。`comparison.png` 和 `patches.png` 分别显示速度与面积曲线、微团形状。全部离线数据只在本地生成。
+
+方腔诊断使用 [NumPy](https://numpy.org/) 计算投影与统计，[Numba](https://numba.pydata.org/) 加速离线插值与示踪，[Matplotlib](https://matplotlib.org/) 绘图。本机分别为 2.3.5、0.62.1、3.10.6。
