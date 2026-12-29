@@ -19,6 +19,11 @@ contains
       hit=.false.
       fraction=1
       if (any(max(x,y)<g%center-g%radius).or.any(min(x,y)>g%center+g%radius)) return
+      ! Every cut segment lies inside the analytic circle. Exclude a chord
+      ! if even its closest point is outside (especially useful for Figure 19).
+      edge=y-x
+      a=max(0._dp,min(1._dp,dot_product(g%center-x,edge)/max(sum(edge**2),tiny(g%h))))
+      if (sum((x+a*edge-g%center)**2)>(g%radius+64*epsilon(g%h)*g%h*max(g%nx,g%ny))**2) return
       tol=64*epsilon(g%h)*g%h*max(g%nx,g%ny)
       do k=1,g%nseg
          edge=g%p2(:,k)-g%p1(:,k)
@@ -49,9 +54,11 @@ contains
       real(dp), intent(in) :: x(2),dt
       real(dp), intent(out) :: y(2),elapsed
       integer, intent(out) :: event
+      integer :: outlet
       real(dp) :: k1(2),k2(2),k3(2),trial(2),extent(2),a,cp(2),normal(2),jac(2,2),dist
       logical :: hit
       extent=g%h*[g%nx,g%ny]
+      outlet=merge(1,2,g%horizontal)
       call velocity(x,k1)
       call velocity(x+dt*0.5_dp*k1,k2)
       call velocity(x+dt*0.75_dp*k2,k3)
@@ -71,10 +78,10 @@ contains
             elapsed=a*dt
             event=halted
          end if
-      else if (trial(2)>=extent(2)) then
-         a=(extent(2)-x(2))/(trial(2)-x(2))
+      else if (trial(outlet)>=extent(outlet)) then
+         a=(extent(outlet)-x(outlet))/(trial(outlet)-x(outlet))
          y=x+a*(trial-x)
-         y(2)=extent(2)
+         y(outlet)=extent(outlet)
          elapsed=a*dt
          event=exited
       end if

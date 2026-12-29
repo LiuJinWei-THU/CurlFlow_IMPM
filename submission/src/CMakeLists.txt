@@ -14,6 +14,9 @@ endif()
 
 add_library(flow mac_grid.f90 field_sampling.f90 blue_noise.f90 transport.f90 euler_step.f90)
 target_sources(flow PRIVATE disk_grid.f90 disk_direct.f90 disk_curl.f90 disk_trace.f90)
+target_sources(flow PRIVATE tunnel_flow.f90)
+add_executable(figure19 figure19.f90)
+target_link_libraries(figure19 PRIVATE flow)
 add_executable(figure9 figure9.f90)
 target_link_libraries(figure9 PRIVATE flow)
 add_executable(figure17 figure17.f90)
@@ -26,6 +29,8 @@ if(BUILD_TESTING)
   endforeach()
   find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME figure19_target COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_figure19.py" "$<TARGET_FILE:figure19>")
     add_test(NAME figure9_target COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_figure9.py" "$<TARGET_FILE:figure9>"
       "${CMAKE_CURRENT_SOURCE_DIR}/fig9.nml")

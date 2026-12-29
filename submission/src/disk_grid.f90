@@ -1,21 +1,35 @@
-! Figure 9: one pressure projection in a rectangular channel with a fixed disk.
+! Fixed disk geometry for the frozen (Fig. 9) and dynamic (Fig. 19) channels.
 module disk_grid
    use mac_grid, only: dp
    use ieee_arithmetic, only: ieee_is_finite
    implicit none
    private
-   public :: disk_field,make_disk,closest_wall
+   public :: disk_field,make_disk,closest_wall,init_geometry,disk_divergence
 
    type :: disk_field
       integer :: nx,ny,nseg,iterations
+      logical :: horizontal=.false.
       real(dp) :: h,center(2),radius,speed,div_before,div_after
       ! au and av are the fluid fractions of the vertical and horizontal faces.
       real(dp), allocatable :: u(:,:),v(:,:),au(:,:),av(:,:),phi(:,:)
       ! Each segment is oriented counterclockwise (fluid on its right).
       real(dp), allocatable :: p1(:,:),p2(:,:)
+      ! Only the unsteady channel caches a pressure factor between substeps.
+      integer, allocatable :: pressure_id(:,:)
+      real(dp), allocatable :: factor(:,:)
    end type
 contains
    subroutine make_disk(g,nx,ny,h,center,radius,speed,tol)
+      type(disk_field), intent(out) :: g
+      integer, intent(in) :: nx,ny
+      real(dp), intent(in) :: h,center(2),radius,speed,tol
+      call init_geometry(g,nx,ny,h,center,radius,speed,tol)
+      g%u=0
+      g%v=merge(speed,0._dp,g%av>0)
+      call project_disk(g,tol)
+   end subroutine
+
+   subroutine init_geometry(g,nx,ny,h,center,radius,speed,tol)
       type(disk_field), intent(out) :: g
       integer, intent(in) :: nx,ny
       real(dp), intent(in) :: h,center(2),radius,speed,tol
@@ -41,9 +55,6 @@ contains
       g%au=open_fraction(g%phi(:,0:ny-1),g%phi(:,1:ny))
       g%av=open_fraction(g%phi(0:nx-1,:),g%phi(1:nx,:))
       call build_segments(g)
-      g%u=0
-      g%v=merge(speed,0._dp,g%av>0)
-      call project_disk(g,tol)
    end subroutine
 
    elemental real(dp) function open_fraction(a,b) result(f)

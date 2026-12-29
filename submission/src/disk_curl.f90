@@ -1,4 +1,4 @@
-! Figure 9(c): integrate the open fluxes, then correct the interpolated trace.
+! Figures 9 and 19: integrate the open fluxes, then correct the interpolated trace.
 module disk_curl
    use mac_grid, only: dp
    use disk_grid, only: disk_field,closest_wall
@@ -16,37 +16,57 @@ contains
       type(disk_field), intent(in) :: g
       type(disk_stream), intent(out) :: s
       integer :: nx,ny,i,j
-      real(dp) :: right,err,scale
+      real(dp) :: opposite,err,scale
       nx=g%nx
       ny=g%ny
       s%nodes%h=g%h
       allocate(s%nodes%psi(-1:nx+1,-1:ny+1))
-      right=-g%h*nx*g%speed
       associate(p=>s%nodes%psi)
-         p(0,:)=0
-         do j=0,ny
-            do i=0,nx-1
-               p(i+1,j)=p(i,j)-g%h*g%av(i,j)*g%v(i,j)
+         if (g%horizontal) then
+            ! Bottom wall = 0, top wall = total inlet flux.
+            opposite=g%h*ny*g%speed
+            p(:,0)=0
+            do j=0,ny-1
+               p(0:nx,j+1)=p(0:nx,j)+g%h*g%au(:,j)*g%u(:,j)
             end do
-         end do
+            s%face_error=maxval(abs((p(1:nx,0:ny)-p(0:nx-1,0:ny))/g%h+g%av*g%v))
+            err=maxval(abs(p(0:nx,ny)-opposite))
+         else
+            opposite=-g%h*nx*g%speed
+            p(0,:)=0
+            do j=0,ny
+               do i=0,nx-1
+                  p(i+1,j)=p(i,j)-g%h*g%av(i,j)*g%v(i,j)
+               end do
+            end do
+            s%face_error=maxval(abs((p(0:nx,1:ny)-p(0:nx,0:ny-1))/g%h-g%au*g%u))
+            err=maxval(abs(p(nx,0:ny)-opposite))
+         end if
          ! Check the unswept edges and all independent wall values BEFORE
          ! assigning a common constant. A zero-length solid edge carries no flux.
-         s%face_error=maxval(abs((p(0:nx,1:ny)-p(0:nx,0:ny-1))/g%h-g%au*g%u))
          associate(q=>p(0:nx,0:ny))
             s%wall=sum(q,mask=g%phi<=0)/count(g%phi<=0)
             s%wall_spread=maxval(abs(q-s%wall),mask=g%phi<=0)
-            err=max(s%face_error*g%h,s%wall_spread,maxval(abs(p(nx,0:ny)-right)))
-            scale=max(abs(right),g%h)
+            err=max(s%face_error*g%h,s%wall_spread,err)
+            scale=max(abs(opposite),g%h)
             if (err>1.e-8_dp*scale) error stop 'Disk sweep violates flux compatibility'
             where (g%phi<=0) q=s%wall
          end associate
-         p(nx,0:ny)=right
          ! Linear continuation through the open ends. Odd reflection about
          ! each side wall's own constant, including the corner ghosts.
-         p(0:nx,-1)=2*p(0:nx,0)-p(0:nx,1)
-         p(0:nx,ny+1)=2*p(0:nx,ny)-p(0:nx,ny-1)
-         p(-1,:)=-p(1,:)
-         p(nx+1,:)=2*right-p(nx-1,:)
+         if (g%horizontal) then
+            p(0:nx,ny)=opposite
+            p(-1,0:ny)=2*p(0,0:ny)-p(1,0:ny)
+            p(nx+1,0:ny)=2*p(nx,0:ny)-p(nx-1,0:ny)
+            p(:,-1)=-p(:,1)
+            p(:,ny+1)=2*opposite-p(:,ny-1)
+         else
+            p(nx,0:ny)=opposite
+            p(0:nx,-1)=2*p(0:nx,0)-p(0:nx,1)
+            p(0:nx,ny+1)=2*p(0:nx,ny)-p(0:nx,ny-1)
+            p(-1,:)=-p(1,:)
+            p(nx+1,:)=2*opposite-p(nx-1,:)
+         end if
       end associate
    end subroutine
 
