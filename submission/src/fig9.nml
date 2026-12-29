@@ -1,0 +1,5 @@
+&disk_experiment
+   nx = 15, ny = 30, radius = 0.30, speed = 1.0,
+   nseed = 50, seed_y_h = 0.30, dt_h = 0.02, mark_h = 1.5,
+   div_tol = 1.e-11
+/

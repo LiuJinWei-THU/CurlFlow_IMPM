@@ -13,17 +13,22 @@ elseif(WIN32 AND CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
 endif()
 
 add_library(flow mac_grid.f90 field_sampling.f90 blue_noise.f90 transport.f90 euler_step.f90)
-target_sources(flow PRIVATE disk_grid.f90 disk_direct.f90 disk_curl.f90)
+target_sources(flow PRIVATE disk_grid.f90 disk_direct.f90 disk_curl.f90 disk_trace.f90)
+add_executable(figure9 figure9.f90)
+target_link_libraries(figure9 PRIVATE flow)
 add_executable(figure17 figure17.f90)
 target_link_libraries(figure17 PRIVATE flow)
 if(BUILD_TESTING)
-  foreach(name projection sampling seeds transport step disk_grid disk_direct disk_curl)
+  foreach(name projection sampling seeds transport step disk_grid disk_direct disk_curl disk_trace)
     add_executable(test_${name} ../tests/test_${name}.f90)
     target_link_libraries(test_${name} PRIVATE flow)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
   find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME figure9_target COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_figure9.py" "$<TARGET_FILE:figure9>"
+      "${CMAKE_CURRENT_SOURCE_DIR}/fig9.nml")
     add_test(NAME run_and_read COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_run.py" "$<TARGET_FILE:figure17>")
     add_test(NAME figure17_target COMMAND "${Python3_EXECUTABLE}"
