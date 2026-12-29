@@ -134,6 +134,19 @@ def area(phi, h, sub=8):
     return float((total + np.sum(frac*weight[mixed]))*h*h)
 
 
+def level_set(x, run):
+    """Rebuild the native sphere envelope *at the displayed positions*.
+    y=h/2 throughout. The input deck parser reads the radius in real32.
+    """
+    from scipy.spatial import cKDTree
+    if not hasattr(run, "centers"):
+        z, q = np.mgrid[:run.nz, :run.nx]+.5
+        run.centers = np.column_stack([q.ravel(), z.ravel()])
+    dist = cKDTree(x/run.h).query(run.centers, distance_upper_bound=1.64)[0]
+    radius = float(np.float32(.631084449741))
+    return run.h*np.minimum(1., dist.reshape(run.nz, run.nx)-radius)
+
+
 def front(x, h, extent):
     """Bottom-band toe and the toe of the largest 8-connected occupied region."""
     from scipy.ndimage import label
@@ -172,7 +185,7 @@ def frame(run, row):
     surf = ~core[iz, ix]
     toe, main, detached = front(x, h, run.extent)
     step = run.steps[row["step"]-1]
-    a = area(row["phi"], h)
+    a = area(level_set(x, run), h, sub=16)
     metrics = dict(time_s=row["time"], step=row["step"], dt_s=row["dt"], toe_m=toe,
                    body_toe_m=main, detached=detached, height_m=x[:, 1].max(),
                    height_995_m=np.quantile(x[:, 1], .995),
@@ -200,10 +213,12 @@ def write_csv(path, rows):
 
 def process(folder):
     run = Run(folder)
-    run.area0 = area(run.data[0]["phi"], run.h)
+    run.area0 = area(level_set(run.initial, run), run.h, sub=16)
     history = []
     samples = np.empty((len(run.data), run.n))
     for i, row in enumerate(run.data):
+        if i % 10 == 0 or i == len(run.data)-1:
+            np.testing.assert_allclose(level_set(row["start"], run), row["phi"], atol=1e-10, rtol=0)
         metrics, samples[i] = frame(run, row)
         history.append(metrics)
     np.save(run.root/"particle_div.npy", samples)

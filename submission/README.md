@@ -321,7 +321,7 @@ python -B tests/test_dam.py -v
 - `curl` 在压力投影、阻尼及施加壁速后，将边端点法向速度取平均。用最小二乘恢复共享的 ψ/h，弥合不闭合的边通量，仅用于输运。对相隔两格以内的独立液团拟合相对常数。保持固壁为零等值线，外侧奇延拓。水体支撑区包含 φ<0 或仍有物质点的单元。第一空气层沿可用网格方向作三点二次外推，二阶差分超过两段最大斜率的一半或支撑不足时降阶。第二层使用线性外推。所有阶段对同一组二次 B 样条系数求旋转梯度。
 - `linear` 关闭二次外推，保留相同的 B 样条取速。`flux` 在 `curl` 上增加液面通量软约束。用 marching squares 划分单元中心水平集的零线，分段积分原节点速度，拟合样条端点差对应的平均法向速度。增量平方权重为空气 1、水内 9、通量残差 8，壁面系数固定。目标取自离散节点场，存在估计误差。
 
-每组的 `flow.bin` 保存初态和数值帧。对每个输出时刻，存当步投影所用的水平集、压力、投影后节点速度、输运系数、推进前后坐标与携带速度。分析脚本独立重算 RK3 最后一步、湿单元散度和推进后位置处的输运散度。后者用 10⁻⁴h 差分，靠近分片交界时采用同片二阶单侧差分。几何面积按投影时的 φ 双线性重建，跨界小方格用 8×8 积分，时间比粒子坐标早一个子步。面积相对首帧投影的初态归一化，仅为液面重建指标。波前取距底 h 内最前点加 h/4，并另报按粒子数最多的八连通占据区域计算的前缘。近壁时刻为首次距离右壁不超过 h/2 的输出时刻。
+每组的 `flow.bin` 保存初态和数值帧。对每个输出时刻，存当步投影所用的水平集、压力、投影后节点速度、输运系数、推进前后坐标与携带速度。分析脚本独立重算 RK3 最后一步、湿单元散度和推进后位置处的输运散度。后者用 10⁻⁴h 差分，靠近分片交界时采用同片二阶单侧差分。面积使用初态和每帧推进后的粒子位置重建 φ，对跨界小方格用 16×16 子格积分，按初始重建面积归一化。另取推进前位置抽检，核对原生水平集。波前取距底 h 内最前点加 h/4，并另报按粒子数最多的八连通占据区域计算的前缘。近壁时刻为首次距离右壁不超过 h/2 的输出时刻。
 
 核验与加密命令如下。第一条脚本另编译无改动的本地 IMPM 源码。后续两组短跑采用相同二进制可精确表示的时间步，测试会逐项比较原求解器的历程。未设 `DAM_VERIFY` 时，独立测试不需要本地 MPM3D-F90。加密运行结束后分别对各自的结果目录执行 `diagnostics.py`。
 
@@ -336,3 +336,18 @@ python -B src/dam/run.py results/dam_break/h010 --n 100 --rate 80 --end 0.625 --
 ```
 
 本机用 Intel oneAPI ifx、MSVC 与 Python 3.13 构建。依赖 [NumPy](https://numpy.org/) 做数组和独立差分复核，[SciPy](https://scipy.org/) 的 ndimage.label 提取连通水体。求解器不链接数值第三方库。
+
+### 溃坝的微团检验、对照图与动画
+
+以下命令在主算例的 `diagnostics.py` 完成后执行。微团检验对每个输出时刻最后一步的 RK3 位置映射作双向微扰，估算局部面积比，另保存扰动减半和面积积分加密的核对结果。若已有四个网格和时间步目录及本地读点脚本，可执行最后一条命令，将 0 至 0.50 s 内的主体前缘与原论文图 8 人工读点对比。缺少读点时可省去 `--calibration` 参数。
+
+```powershell
+$root = 'results/dam_break'
+python -B src/dam/audit.py $root --material
+python -B src/dam/charts.py $root
+python -B src/dam/render_dam.py "$root/h020" "$root/media"
+python -B tests/test_dam_media.py "$root/h020" "$root/media"
+python -B src/dam/audit.py $root --study h040 h020 h020_dt_half h010 --calibration ../MPMsolver/validate_dam_break.py
+```
+
+图表使用 [Matplotlib](https://matplotlib.org/)，动画复用图 19 的 [Pillow](https://python-pillow.org/) 和 [FFmpeg](https://ffmpeg.org/) 输出接口。需要微软雅黑或 Noto Sans CJK SC 等可用中文字体和系统 FFmpeg 或 [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)。`comparison.mp4` 对照流动和物质点处散度，`divergence.mp4` 对照湿单元和物质点处散度，`full_tank.mp4` 显示全域物质点。前两段为底部约 1.28 m 的窗口，所有统计保留窗口外物质点。两组同一色标，散度在 ±4 s⁻¹ 之外使用端色。输出为 1920×1080、25 fps，初态后按计算帧顺序播放，最后停留一秒。只出静帧时使用 `--still-only`。视频测试解码全部帧，并和五个时刻的快照对比。

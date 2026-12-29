@@ -1,2 +1,3 @@
 -r requirements-fig19.txt
 scipy>=1.9
+matplotlib>=3.7

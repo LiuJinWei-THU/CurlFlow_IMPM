@@ -6,7 +6,8 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"src"/"dam"))
-from diagnostics import Run, area, compare, divergence, frame, front, grid_div, velocity
+from diagnostics import area, compare, divergence, frame, front, grid_div, level_set, velocity
+from audit import jacobian_error
 from run import deck
 
 
@@ -46,14 +47,27 @@ class DamTests(unittest.TestCase):
         self.assertIn("grid 0 3.22 0 0.02 0 3.6", s)
         self.assertIn("grav 1 0 0 -9.8", s)
 
+    def test_deformation_gradient(self):
+        # x'=x, z'=-z has an exact diagonal RK3 map. Detect signs and factors of h.
+        from types import SimpleNamespace
+        run = SimpleNamespace(h=.25, nx=4, nz=4, curl=False)
+        x, z = np.meshgrid(np.arange(5.)/4, np.arange(5.)/4)
+        row = dict(vel=np.stack((x,-z), axis=-1),
+                   dt=.15, start=np.array([[.37,.61],[.57,.21]]))
+        error, near, clipped = jacobian_error(row, run, 1.e-4)
+        f = lambda v: 1+v+v*v/2+v**3/6
+        self.assertEqual(near+clipped, 0)
+        np.testing.assert_allclose(error, f(.15)*f(-.15)-1, atol=1.e-10)
+
     @unittest.skipUnless(os.getenv("DAM_VERIFY"), "supply DAM_VERIFY for the integration check")
     def test_native_against_instrumented(self):
         p = Path(os.environ["DAM_VERIFY"])
         a, b = compare(p, ["original", "curl"])
         np.testing.assert_array_equal(np.loadtxt(a.root/"dam_impm.dat"), np.loadtxt(p/"stock"/"dam_impm.dat"))
         for run in (a, b):
-            run.area0 = area(run.data[0]["phi"], run.h)
+            run.area0 = area(level_set(run.initial, run), run.h, 16)
             for rec in run.data:
+                np.testing.assert_allclose(level_set(rec["start"], run), rec["phi"], atol=1.e-10)
                 stats, dp = frame(run, rec)
                 if run is b:
                     self.assertLess(np.max(abs(dp)), 1.e-7)
