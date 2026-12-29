@@ -302,3 +302,37 @@ python -B tests/test_cavity_frozen.py -v
 - `rings.csv` 给出五个被动微团在多种描边点数和步长下的末态面积变化率及采样峰值，单位为 %。主结果取 4096 个边界点、2048 个 RK3 子步、1 s、129 个采样时刻。`curves.npz` 保存剖面、面积历程及末态多边形。`comparison.png` 和 `patches.png` 分别显示速度与面积曲线、微团形状。全部离线数据只在本地生成。
 
 方腔诊断使用 [NumPy](https://numpy.org/) 计算投影与统计，[Numba](https://numba.pydata.org/) 加速离线插值与示踪，[Matplotlib](https://matplotlib.org/) 绘图。本机分别为 2.3.5、0.62.1、3.10.6。
+
+## 二维溃坝的 IMPM 与 Curl-Flow 动态对照
+
+在 `submission` 目录执行。构建依赖已有的本地 IMPM 版 [MPM3D-F90](https://github.com/xzhang66/MPM3D-F90)，包括新增的 `IncompressibleMPM.f90`、`impm` 与 `newt` 输入支持。上游原版缺少这些扩展。驱动默认读取 `../MPMsolver/MPM3D-F90/src`，也可给构建命令加 `--src 路径`。本库只提供耦合模块和测试，第三方代码仍留在本地。脚本在 `build/dam` 中生成适配副本，校验六处接口并记录源文件校验值，不修改原工程。
+
+```powershell
+python -m pip install -r requirements-dam.txt
+.\src\dam\build.cmd
+python -B src/dam/run.py results/dam_break/h020 --jobs 4
+python -B src/dam/diagnostics.py results/dam_break/h020
+python -B tests/test_dam.py -v
+```
+
+使用单层横向网格，x-z 平面每个初始水格 2×2 个等质量物质点。水柱宽 1.2 m、高 0.6 m。水槽长 3.22 m，向上取整到整格，计算上界 3.6 m，六面自由滑移。密度 1,000 kg/m³，动力黏度 0.00101 Pa·s，重力 9.8 m/s²，粒子球半径 0.63108445h。默认每米 50 格，时间步上限 0.0005 s，沿用原 CFL 及黏性限制，缩短步长对齐每 0.005 s 的输出。每次运行使用新的结果路径，可用 `--n`、`--dt`、`--rate`、`--end` 调节。四组分别求解自己的压力、速度和后续粒子分布，均保留原重力、黏性、压力投影、沙漏阻尼与 3% PIC / 97% FLIP 动量更新。
+
+- `original` 保留原节点形函数的 RK3 取速。两层横向节点对称，等效二维双线性。
+- `curl` 在压力投影、阻尼及施加壁速后，将边端点法向速度取平均。用最小二乘恢复共享的 ψ/h，弥合不闭合的边通量，仅用于输运。对相隔两格以内的独立液团拟合相对常数。保持固壁为零等值线，外侧奇延拓。水体支撑区包含 φ<0 或仍有物质点的单元。第一空气层沿可用网格方向作三点二次外推，二阶差分超过两段最大斜率的一半或支撑不足时降阶。第二层使用线性外推。所有阶段对同一组二次 B 样条系数求旋转梯度。
+- `linear` 关闭二次外推，保留相同的 B 样条取速。`flux` 在 `curl` 上增加液面通量软约束。用 marching squares 划分单元中心水平集的零线，分段积分原节点速度，拟合样条端点差对应的平均法向速度。增量平方权重为空气 1、水内 9、通量残差 8，壁面系数固定。目标取自离散节点场，存在估计误差。
+
+每组的 `flow.bin` 保存初态和数值帧。对每个输出时刻，存当步投影所用的水平集、压力、投影后节点速度、输运系数、推进前后坐标与携带速度。分析脚本独立重算 RK3 最后一步、湿单元散度和推进后位置处的输运散度。后者用 10⁻⁴h 差分，靠近分片交界时采用同片二阶单侧差分。几何面积按投影时的 φ 双线性重建，跨界小方格用 8×8 积分，时间比粒子坐标早一个子步。面积相对首帧投影的初态归一化，仅为液面重建指标。波前取距底 h 内最前点加 h/4，并另报按粒子数最多的八连通占据区域计算的前缘。近壁时刻为首次距离右壁不超过 h/2 的输出时刻。
+
+核验与加密命令如下。第一条脚本另编译无改动的本地 IMPM 源码。后续两组短跑采用相同二进制可精确表示的时间步，测试会逐项比较原求解器的历程。未设 `DAM_VERIFY` 时，独立测试不需要本地 MPM3D-F90。加密运行结束后分别对各自的结果目录执行 `diagnostics.py`。
+
+```powershell
+.\src\dam\build.cmd --stock
+python -B src/dam/run.py build/dam/check --n 25 --end 0.125 --rate 128 --dt 0.0009765625 --modes stock original curl
+$env:DAM_VERIFY='build/dam/check'
+python -B tests/test_dam.py -v
+python -B src/dam/run.py results/dam_break/h040 --n 25 --rate 100 --modes original curl
+python -B src/dam/run.py results/dam_break/h020_dt_half --n 50 --rate 100 --dt 0.00025 --modes original curl
+python -B src/dam/run.py results/dam_break/h010 --n 100 --rate 80 --end 0.625 --modes original curl
+```
+
+本机用 Intel oneAPI ifx、MSVC 与 Python 3.13 构建。依赖 [NumPy](https://numpy.org/) 做数组和独立差分复核，[SciPy](https://scipy.org/) 的 ndimage.label 提取连通水体。求解器不链接数值第三方库。

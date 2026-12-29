@@ -1,0 +1,2 @@
+-r requirements-fig19.txt
+scipy>=1.9
