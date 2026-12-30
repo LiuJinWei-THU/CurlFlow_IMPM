@@ -27,11 +27,11 @@ program mac_impm
    logical :: hit,hold
    logical, allocatable :: touched(:)
 
-   if (command_argument_count()/=4) error stop 'mac_impm folder case.nml A|B|C halt|slide'
+   if (command_argument_count()/=4) error stop 'mac_impm folder case.nml A|B|C|D halt|slide'
    call get_command_argument(1,folder)
    call get_command_argument(2,config)
    call get_command_argument(3,method,status=io)
-   if (io/=0.or.index('ABC',method)==0) error stop 'Invalid method'
+   if (io/=0.or.index('ABCD',method)==0) error stop 'Invalid method'
    call get_command_argument(4,policy)
    if (policy/='halt'.and.policy/='slide') error stop 'Invalid contact'
    hold=policy=='halt'

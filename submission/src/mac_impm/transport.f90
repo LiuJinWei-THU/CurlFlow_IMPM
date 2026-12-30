@@ -4,6 +4,7 @@ module impm_transport
    use disk_direct, only: direct_samples,sample_direct
    use disk_curl, only: disk_stream,sample_curl,spline_value
    use disk_trace, only: first_contact
+   use impm_transfer, only: quadratic_velocity
    implicit none
    private
    public :: transport_velocity,move,wall_error
@@ -24,6 +25,8 @@ contains
          v=[grad(2),-grad(1)]
       case('C')
          call sample_curl(g,s,p,v)
+      case('D')
+         v=quadratic_velocity(g,f,p)
       case default
          error stop 'Unknown RK3 method'
       end select

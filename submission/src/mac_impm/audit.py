@@ -68,10 +68,11 @@ class Case:
                     max_cfl=rows['max_cfl'].max(), max_missing=int(rows['max_missing'].max()))
 
 
-def load_cases(root):
-    cases = [Case(root/key) for key in 'ABC']
+def load_cases(root, four=False):
+    groups = 'ABCD' if four else 'ABC'
+    cases = [Case(root/key) for key in groups]
     base = cases[0]
-    for key, c in zip('ABC', cases):
+    for key, c in zip(groups, cases):
         if (c.cfg != dict(base.cfg, method=key) or not np.array_equal(c.frame(0), base.frame(0))
                 or not np.array_equal(c.wall, base.wall)
                 or not np.array_equal(c.history['born'], base.history['born'])):
@@ -79,10 +80,10 @@ def load_cases(root):
     return cases
 
 
-def report(roots, output):
+def report(roots, output, four=False):
     results = []
     for root in roots:
-        for case in load_cases(root):
+        for case in load_cases(root, four):
             row = case.check()
             print(root.name, row['group'], row['touched'], f"{row['percent']:.3f}%",
                   f"wall {row['wall_rms_average']:.4g} flux {row['flux_error']:.3g}")
@@ -97,5 +98,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('runs', nargs='+', type=Path)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--four', action='store_true')
     args = parser.parse_args()
-    report(args.runs, args.out)
+    report(args.runs, args.out, args.four)

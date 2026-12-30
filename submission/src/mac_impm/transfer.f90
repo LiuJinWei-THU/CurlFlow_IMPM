@@ -10,7 +10,7 @@ module impm_transfer
    implicit none
    private
    public :: stencil,make_stencil,gather,scatter,stress_force,predict_project,initial_velocity
-   public :: pic,rho
+   public :: pic,rho,quadratic_velocity
    real(dp), parameter :: pic=0.03_dp,rho=1._dp
    type stencil
       integer :: i(-1:1),j(-1:1)
@@ -129,6 +129,34 @@ contains
       type(stencil) :: s,t
       call pair(g,x,s,t)
       v=read_pair(s,t,field)
+   end function
+
+   ! Method D: centered quadratic B-splines of the two MAC components.
+   ! pair folds the tangential ghosts consistently with prepare_direct.
+   ! Replace each folded *normal* ghost by its odd reflection about
+   ! the prescribed value, so the reconstructed trace still has u=U,
+   ! w=0 at the respective channel ends and horizontal walls.
+   pure function quadratic_velocity(g,field,x) result(v)
+      type(disk_field), intent(in) :: g
+      type(direct_samples), intent(in) :: field
+      real(dp), intent(in) :: x(2)
+      real(dp) :: v(2)
+      type(stencil) :: s,t
+      integer :: i,j
+      call pair(g,x,s,t)
+      v=read_pair(s,t,field)
+      i=s%i(0)
+      j=t%j(0)
+      if (i==0) then
+         v(1)=v(1)+s%x(-1)*dot_product(s%z,field%u(0,s%j)-field%u(1,s%j))
+      else if (i==g%nx) then
+         v(1)=v(1)+s%x(1)*dot_product(s%z,field%u(i,s%j)-field%u(i-1,s%j))
+      end if
+      if (j==0) then
+         v(2)=v(2)+t%z(-1)*dot_product(t%x,field%v(t%i,0)-field%v(t%i,1))
+      else if (j==g%ny) then
+         v(2)=v(2)+t%z(1)*dot_product(t%x,field%v(t%i,j)-field%v(t%i,j-1))
+      end if
    end function
 
    subroutine predict_project(g,field,x,vel,dt,nu,volume,power,missing)

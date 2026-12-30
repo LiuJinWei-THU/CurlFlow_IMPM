@@ -632,3 +632,16 @@ python -B tests/test_mac_impm_media.py results/mac_impm/fig19
 `summary.csv` 给出三组接触策略与步长组合下共九次独立演化的统计。percent 的分母为初始及后续流入的所有物质点数，wall_rms_average 对各输出时刻的壁面法向 RMS 取算术平均，flux_error 由存档 MAC 面速度独立复算。固定触壁点的实验仅用于诊断插值。滑动组按物质点身份统计首次接触，同一物质点重复接触只计一次。
 
 `fig19/media` 中 initial、early、late、final 四张 PNG 对应 tU/H 为 0、3、6、9。蓝绿两色按生成时每四列物质点交替排列，同一物质点始终同色，红色表示固定的触壁点。左侧全通道和右侧局部图以相同纵横比例绘制实际坐标。comparison.mp4 为 1920×1080，compact.mp4 为 1152×648，均以 30 fps 播放全部 361 帧，末帧停留一秒。comparison.gif 为 1040×585，每四个计算输出时刻取一帧，共 91 帧。测试会重新检查计数、尾流覆盖、固定点和活动点身份、两端边界及通量，解码视频并与四张静态图比对。
+
+### 加入 D 组，直接对 MAC 面速度使用二次 B 样条
+
+重新构建 `mac_impm` 及测试后，在已有 A、B、C 三组的结果目录逐个运行以下命令。脚本复用各目录的 input.nml 和原碰撞规则，只创建 D 子目录。若 D 已存在，不会覆盖。
+
+```powershell
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/fig19 --add-d
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/half --add-d
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/slide --add-d
+python -B src/mac_impm/audit.py results/mac_impm/fig19 results/mac_impm/half results/mac_impm/slide --four --out results/mac_impm/summary4.csv
+```
+
+D 与 A 使用相同的投影面速度取样方式和圆柱内自由滑移延拓，区别在于 RK3 各阶段的插值核。D 以面速度为系数，在两个错开半格的格点阵列上分别对 u 和 w 做 3×3 的二次 B 样条加权。外边界法向速度关于给定值奇延拓，确保两端 u=U、上下壁 w=0，切向速度用原来的常值延拓。D 不用流函数求导推进位置。四组均使用二次 B 样条传递质量和动量，初始投影速度、粒子布置与入流时序相同。后续位置反馈到 P2G，因此每组独立投影，速度场可以逐步出现差异。

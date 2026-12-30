@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src' / 'mac_impm'))
-from run import run
+from run import run, add_d
 
 
 def test(exe):
@@ -19,7 +19,8 @@ def test(exe):
             cfg.write_text(f'&cylinder_case ny=20, frames=5, substeps=5, nu={nu}\n/\n', encoding='ascii')
             folder = root / f'{policy}-{nu}'
             run(exe, cfg, folder, policy)
-            for group in 'ABC':
+            add_d(exe, folder)
+            for group in 'ABCD':
                 path = folder / group
                 with (path/'history.csv').open(encoding='ascii') as f:
                     rows = list(csv.DictReader(f))
@@ -46,9 +47,9 @@ def test(exe):
                     assert not f.read(1)
                 finals.append((path/'mac.bin').read_bytes()[-8*(61*20+60*21):])
         assert all(r == initial[0] for r in initial)
-        assert len(set(finals[:3])) == 3, 'P2G feedback should separate projected fields'
-        assert finals[0] != finals[6], 'Viscosity should change projected momentum'
-        assert finals[0] != finals[3], 'Sliding particles should keep contributing'
+        assert len(set(finals[:4])) == 4, 'P2G feedback should separate projected fields'
+        assert finals[0] != finals[8], 'Viscosity should change projected momentum'
+        assert finals[0] != finals[4], 'Sliding particles should keep contributing'
 
 
 if __name__ == '__main__':

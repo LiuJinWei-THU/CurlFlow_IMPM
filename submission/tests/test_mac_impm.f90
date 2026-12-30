@@ -13,8 +13,8 @@ program test_mac_impm
    type(disk_stream) :: psi
    real(dp), parameter :: h=0.05_dp,eps=1.e-11_dp
    real(dp) :: mx(0:6,0:5),fx(0:6,0:5),u(0:6,0:5),w(0:5,0:6),fz(0:5,0:6)
-   real(dp) :: diss,q(2),normal_error(3),p(2),v(2),vp(2),vm(2),div
-   character(*), parameter :: labels='ABC'
+   real(dp) :: diss,q(2),normal_error(4),p(2),v(2),vp(2),vm(2),div
+   character(*), parameter :: labels='ABCD'
    integer :: i,j,k
 
    ! Quadratic basis and derivative at r=0, then clipped-boundary partition.
@@ -51,10 +51,16 @@ program test_mac_impm
    call init_tunnel(g,60,20,h,[0.63_dp,0.42_dp],0.30_dp,1._dp,eps)
    call prepare_direct(g,direct)
    call recover_disk(g,psi)
-   do i=1,3
+   do i=1,4
       normal_error(i)=wall_error(g,direct,psi,labels(i:i))
    end do
-   if (minval(normal_error(1:2))<0.01_dp.or.normal_error(3)>eps) error stop 'A/B/C wall trace'
+   if (minval(normal_error([1,2,4]))<0.01_dp.or.normal_error(3)>eps) error stop 'A/B/C/D wall trace'
+   do i=0,1
+      v=transport_velocity(g,direct,psi,'D',[real(i*3,dp),0.42_dp])
+      if (abs(v(1)-g%speed)>eps) error stop 'D prescribed open end'
+      v=transport_velocity(g,direct,psi,'D',[0.43_dp,real(i,dp)])
+      if (abs(v(2))>eps) error stop 'D horizontal free-slip wall'
+   end do
    p=[0.569_dp,0.781_dp]
    v=transport_velocity(g,direct,psi,'B',p)-transport_velocity(g,direct,psi,'C',p)
    if (norm2(v)>eps) error stop 'Ramping changed far field'
@@ -70,4 +76,22 @@ program test_mac_impm
       end do
       if (abs(div)>1.e-5_dp) error stop 'Off-knot divergence'
    end do
+
+   ! Check both staggered offsets and the second moment of the quadratic
+   ! kernel. Interpolating a square returns x**2+h**2/4 at every phase.
+   do j=0,g%ny-1
+      do i=0,g%nx
+         direct%u(i,j)=h**2*(real(i,dp)**2+2*(j+0.5_dp)**2)
+      end do
+   end do
+   do j=0,g%ny
+      do i=0,g%nx-1
+         direct%v(i,j)=h**2*(3*(i+0.5_dp)**2+real(j,dp)**2)
+      end do
+   end do
+   p=[1.317_dp,0.592_dp]
+   v=transport_velocity(g,direct,psi,'D',p)
+   q=[p(1)**2+2*p(2)**2+0.75_dp*h*h,3*p(1)**2+p(2)**2+h*h]
+   if (norm2(v-q)>eps) error stop 'D direct quadratic velocity'
+   if (norm2(v-transport_velocity(g,direct,psi,'A',p))<1.e-6_dp) error stop 'Duplicated bilinear path'
 end program
