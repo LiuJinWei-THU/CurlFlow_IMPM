@@ -97,6 +97,25 @@ foreach ($dir in 'results/fig19','results/fig19/jagged','results/fig19/flip_disk
 
 另选目录将 `cfl` 从 0.50 改为 0.25，其他参数不变。圆盘被动组粗、细网格的累计撞停分别为 8,709 / 165 和 3,171 / 22。双锯齿被动组分别为 25,793 / 531 和 10,367 / 218，双锯齿 FLIP 分别为 5,239 / 74 和 29,916 / 229。减小步长同时改变网格对流、粒子推进和 FLIP 反馈，宜比较趋势。
 
+### 圆柱绕流中被动示踪与 FLIP 的同条件对照
+
+上面的原始图 19 各行保留各自的布点参数。若要横向比较第 1、3 行，使用下面的独立目录。从 `submission` 运行，先按前面的步骤编译并安装 `requirements-fig19.txt`。默认运行粗、细两档。`--sensitivity` 在粗网格上额外计算一次更换种子和一次时间步减半。`--jobs` 取 1 至 4，机器负载高时用 1。第一条命令需要一个新目录。
+
+```powershell
+python tests/run_paired_disk.py build/Release/figure19.exe results/disk_paired --jobs 2 --sensitivity
+python src/paired_disk.py results/disk_paired
+python tests/check_paired_disk.py results/disk_paired
+foreach ($mesh in 'coarse','fine') {
+    python src/render_paired_disk.py "results/disk_paired/$mesh" --movies --compact
+}
+```
+
+- 同一档网格共用几何、初始投影、入口到达序列、时间步及碰壁规则。`stratified=.true.` 在每个完整单元取 8 个分层抖动点，切割单元剔除固体内的点。`bins_y=0` 用当前网格统计下游覆盖。每帧间隔 0.025，粗、细网格分别用 `fixed_substeps=4` 和 16，CFL 超过 0.5 会终止。默认值 0 保留自适应步长。种子为 190217，另一次为 190218。
+- `save_mac=.true.` 在各运行目录输出 `mac.bin`。每帧先写竖直面上的水平速度分量 u(nx+1,ny)，再写水平面上的竖直速度分量 v(nx,ny+1)，均为小端双精度，x 下标变化最快。欧拉组每帧只保存一份共享场，FLIP 组依次保存双线性、Curl-Flow 两份独立场。位置仍按图 19 的原格式保存。
+- `summary.csv` 记录撞停数、空格率和 FLIP 每步回退面数。撞停率以截至该帧累计释放数为分母。下游取 1 ≤ x/H ≤ 3，只有活动粒子参与分箱。末帧无粒子的单元仍有网格速度，`empty_speed_*` 统计其中心速率除以来流速度，无空格时留空。`mean_empty` 对初态之后的 360 个输出时刻等权平均。回退面是全通道中缺少传递权重或邻接无点流体格、用半拉格朗日回溯补值的开放内面。
+- `wake.csv` 和各档 `series.csv` 使用每个输出时刻已投影的 MAC 面速度。左右、上下两面分别平均得到下游格心速度。计算同一单元的速度向量差，取模平方的空间平均后开方并除以 U。`space_time_rms` 还对初态之后的所有输出时刻平均后再开方。`passive_trace` 为同一共享场的自比较，`flip_trace` 对比两种移点方式。`passive_vs_flip_b/c` 固定双线性或 Curl-Flow 比较求解方法。`seed_*` 在粗网格上仅改变布点种子。这些量是数值解之间的差异，不能用作对精确解的误差。
+- `particles.png` 与 `velocity.png` 分别展示末帧点云和横向速度。加 `--movies` 输出同名 1080p 动画（361 帧，24 fps，末帧停留 1 秒），再加 `--compact` 生成 `particles_720p.mp4`。已有原动画时单独使用 `--compact` 即可。所有计算结果与动画只保留在本地。
+
 ## 图 9 运行方法
 
 在仓库根目录进入 `submission` 后运行以下 PowerShell 命令。Windows 需要 CMake 3.22+、Intel oneAPI Fortran 及 Visual Studio x64 C++ 构建工具。绘图与 VTP 导出需要 Python、NumPy、Matplotlib，已有依赖时可跳过安装。
