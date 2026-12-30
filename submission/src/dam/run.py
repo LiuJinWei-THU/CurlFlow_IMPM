@@ -32,17 +32,19 @@ def deck(n, end, dt):
     return "\n".join(head + ["load", "grav 1 0 0 -9.8", "endload", "endinput", ""])
 
 
-def run(exe, folder, mode, n, end, dt, rate):
+def run(exe, folder, mode, n, end, dt, rate, *, input_text=None, options=None, metadata=None):
     if abs(round(end*rate)-end*rate) > 1e-8 or rate < 1 or rate > 2048:
         raise ValueError("Choose an integer number of saved frames.")
-    text = deck(n, end, dt)
+    text = deck(n, end, dt) if input_text is None else input_text
     folder.mkdir(parents=True, exist_ok=False)
     (folder/"dam.mpm").write_text(text, encoding="ascii")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("IMPM_", "DAM_"))}
     env.update(DAM_TRANSPORT=mode, DAM_RATE=str(rate))
+    env.update(options or {})
     data = dict(mode=mode, cells_per_m=n, end=end, dt=dt, rate=rate,
                 input_sha256=hashlib.sha256((folder/"dam.mpm").read_bytes()).hexdigest(),
                 exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
+    data.update(metadata or {})
     if (exe.parent/"build.json").exists():
         shutil.copyfile(exe.parent/"build.json", folder/"build.json")
     t0 = time.perf_counter()

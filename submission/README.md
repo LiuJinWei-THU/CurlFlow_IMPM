@@ -351,3 +351,19 @@ python -B src/dam/audit.py $root --study h040 h020 h020_dt_half h010 --calibrati
 ```
 
 图表使用 [Matplotlib](https://matplotlib.org/)，动画复用图 19 的 [Pillow](https://python-pillow.org/) 和 [FFmpeg](https://ffmpeg.org/) 输出接口。需要微软雅黑或 Noto Sans CJK SC 等可用中文字体和系统 FFmpeg 或 [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)。`comparison.mp4` 对照流动和物质点处散度，`divergence.mp4` 对照湿单元和物质点处散度，`full_tank.mp4` 显示全域物质点。前两段为底部约 1.28 m 的窗口，所有统计保留窗口外物质点。两组同一色标，散度在 ±4 s⁻¹ 之外使用端色。输出为 1920×1080、25 fps，初态后按计算帧顺序播放，最后停留一秒。只出静帧时使用 `--still-only`。视频测试解码全部帧，并和五个时刻的快照对比。
+
+## 短槽溃坝后 10 s 晃荡
+
+沿用上节的本地 IMPM、Intel ifx 和 `requirements-dam.txt`，在 `submission` 下运行。几何、黏度和初始布点参照 [Baumgarten 与 Kamrin（2023）第 4.7 节](https://doi.org/10.1002/nme.7217)。本文保留不可压投影和原 Q1 传递。参考文献采用弱可压缩 MPM，不要求本算例复现其压力数值。先为每次计算选择新的结果目录。
+
+```powershell
+.\src\dam\build.cmd --slosh
+$root = 'results/slosh'
+python -B src/dam/slosh_case.py "$root/main"
+python -B src/dam/slosh_motion.py "$root/main"
+```
+
+- 6 m × 6 m 自由滑移封闭槽，左下角 4 m × 2 m 静水柱。水密度 1,000 kg/m³，动力黏度 0.001 Pa·s，重力取 9.81 m/s²。48 × 48 格，2 × 2 点/格，共 2,048 个等质量点。步长上限 1/512 s，每秒同步保存 64 帧。粒子球半径、PIC/FLIP 和沙漏抑制沿用上节。默认四组并行，用 `--jobs 1` 串行运行。
+- A 和 B 采用节点取速，C 和 D 采用带受限二次外推的 Curl-Flow。B 与 D 在每次物理 RK3 更新后、下次映射前进行一次 δ 移点，保持物质点速度、质量与状态值。依照原文式（58）至（64），用单元为长度单位，节点超量是 Q1 形函数加权点面积总和超过节点基函数积分的部分。相对内部节点，直壁和角点容量分别减半和减至四分之一。令 Q 为所有节点超量平方和，位移取 −Q ∇Q / ‖∇Q‖²，分母为所有点的梯度平方和。若为零则跳过。壁面间隙默认 0.05h，只限制向墙内的人工位移，已更近的物质点不会被强推回。主算例不作回溯。
+- `motion.bin` 逐子步保存底排单元压力、对应 φ 和最终位置。B、D 另存物理输运后且移点前的位置。`flow.bin` 为同步帧，`slosh_motion.py` 检查每个子步的移点记录、所有同步帧的物理重放、下一步输入的一致性与原生水平集抽检，写入 `checks.csv`。
+- 可选复核在独立目录执行。时间步减半用 `--dt 0.0009765625`，空间和时间步同时减半加 `--n 16`。墙面间隙试验用 `--groups B D --gap 0.01` 或 `--groups B D --gap 0.10`。额外的 `--groups B D --backtrack` 仅用于诊断单步过冲。若 Q 增大，就将试探步长减半并重新施加墙边限制，最多减半 12 次，仍不降则保持输运后位置。该检查是本项目增加的敏感性试验。

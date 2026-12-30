@@ -1,6 +1,7 @@
 ! Interface with the existing single-liquid MPM3D-F90 solver.
 module dam_hooks
   use dam_curl
+  use dam_delta, only: shift_once
   use ParticleData, only: particle_list,nb_particle,CurrentTime,EndTime,DT,istep
   use GridData, only: NumCellx,NumCellz,NumCelly,NGx,NGxy,DCell,SpanX,SpanZ
   implicit none
@@ -12,6 +13,10 @@ module dam_hooks
   real(8) :: next_time,cfl
   real(8),allocatable :: nodal(:,:,:),sdf(:,:),xp(:,:)
   logical,allocatable :: wet(:,:)
+  logical :: sloshing=.false.,shift=.false.,backtrack=.false.
+  integer :: motion
+  real(8) :: gap=0.05d0,area_ratio
+  real(8),allocatable :: transported(:,:),final_pos(:,:)
 contains
   subroutine dam_start()
     character(32) :: name
@@ -30,6 +35,24 @@ contains
     call get_environment_variable('DAM_RATE',name)
     read(name,*) rate
     if(rate<1.or.abs(nint(EndTime*rate)-EndTime*rate)>1.d-3) error stop 'dam: invalid output interval'
+    call get_environment_variable('DAM_SLOSH',name)
+    sloshing=trim(name)=='1'
+    if(sloshing) then
+      call get_environment_variable('DAM_SHIFT',name)
+      if(trim(name)/='0'.and.trim(name)/='1') error stop 'dam: choose shift mode explicitly'
+      shift=trim(name)=='1'
+      call get_environment_variable('DAM_BACKTRACK',name)
+      backtrack=trim(name)=='1'
+      call get_environment_variable('DAM_WALL_GAP',name)
+      if(len_trim(name)>0) read(name,*) gap
+      area_ratio=particle_list(1)%VOL/DCell**3
+      if(any(abs(particle_list(:nb_particle)%VOL/DCell**3-area_ratio)>1.d-10)) &
+        error stop 'dam: expected equal particle volumes'
+      if(abs(area_ratio-0.25d0)>1.d-8) error stop 'dam: expected four points per cell'
+      allocate(transported(2,nb_particle),final_pos(2,nb_particle))
+      open(newunit=motion,file='motion.bin',access='stream',form='unformatted',status='new',action='write')
+      write(motion) 2501,nx,nz,nb_particle,merge(1,0,shift),DCell,area_ratio,gap
+    end if
     ! MPM3D reads endtime in real32. Snap the *requested* integer frame
     ! count back to real64 to avoid a spurious last step for e.g. 0.6 s.
     EndTime=real(nint(EndTime*rate),8)/rate
@@ -92,9 +115,35 @@ contains
     cfl=max(cfl,DT*norm2(v)/DCell)
   end function
 
-  subroutine dam_finish(pressure,res,before,after)
-    real(8),intent(in) :: pressure(:),res,before,after
+  subroutine record_motion(pressure,phi)
+    ! The pressure belongs to the solve at the beginning of this RK step.
+    ! The displacement audit stores every substep, including unsaved frames.
+    real(8),intent(in) :: pressure(:),phi(:)
+    real(8) :: q,coef
+    integer :: k,limited
+    q=0; coef=0; limited=0
+    do k=1,nb_particle
+      transported(:,k)=particle_list(k)%Xp(1:3:2)
+    end do
+    if(shift) then
+      call shift_once(nx,nz,area_ratio,transported/DCell,gap,final_pos,q,coef,limited,backtrack)
+      final_pos=final_pos*DCell
+      do k=1,nb_particle
+        particle_list(k)%Xp(1:3:2)=final_pos(:,k)
+        particle_list(k)%XX(1:3:2)=final_pos(:,k)
+      end do
+    else
+      final_pos=transported
+    end if
+    write(motion) istep,limited,CurrentTime,DT,q,coef,pressure(:nx),phi(:nx),final_pos
+    if(shift) write(motion) transported
+    if(CurrentTime>=EndTime) close(motion)
+  end subroutine
+
+  subroutine dam_finish(pressure,res,before,after,phi)
+    real(8),intent(in) :: pressure(:),res,before,after,phi(:)
     integer :: k
+    if(sloshing) call record_motion(pressure,phi)
     write(report,'(i0,3(1x,es23.15e3),1x,i0,2(1x,es23.15e3),4(1x,i0),5(1x,es23.15e3))') &
       istep,CurrentTime,DT,cfl,g%iters,g%fit_error,g%residual,g%nquad,g%nlinear,g%none, &
       g%nseg,g%normal_in,g%normal_out,res,before,after
