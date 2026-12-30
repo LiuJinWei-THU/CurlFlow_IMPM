@@ -7,12 +7,35 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"src"/"dam"))
 from sample_fields import particle_grid, reduce_water
-from sample_sensitivity import compare_weights, complete_stencils, sign_counts
+from sample_sensitivity import compare_weights, complete_stencils, sign_counts, distributions
 from sample_stats import (decompose, interior, metrics, neighbourhood, summary,
                           total, walls)
 
 
 class TestSampling(unittest.TestCase):
+    def test_partition_and_thresholds(self):
+        shape = (1, 6, 6)
+        own = np.zeros(shape, bool)
+        own[0,1,1:5] = True
+        own[0,2,1] = True
+        common = own.copy()
+        common[0,2,1] = False
+        a = np.ones(shape)
+        a[0,3,3] = .25
+        n = np.ones(shape, int)
+        n[0,1,1:5] = [0,7,8,10]
+        near = np.zeros_like(n)
+        near[0,1,2:5] = [1,2,3]
+        near[0,3,3] = near[0,0,0] = 1
+        g = dict(count=n, near20=near*0, near25=near, near30=near)
+        hist, zones = distributions(common, own, a, g)
+        for key in ("n0_pct", "n7_pct", "n8_pct", "n9plus_pct"):
+            self.assertEqual(hist[key], 25.)
+        self.assertEqual(hist["distance_20_25_pct"], 24.)
+        self.assertEqual([d["close_frames"] for d in zones], [6,0,1,0,1])
+        self.assertAlmostEqual(sum(d["particles_share_pct"] for d in zones), 100.)
+        self.assertEqual(sum(d["close_share_pct"] for d in zones), 100.)
+
     def test_pooled_vs_frame_mean(self):
         data = [dict(domain="AC", group="A", cells=cells, points=points,
                      holes=1, dense=1, close_points=2) for cells, points in [(2,8), (8,32)]]

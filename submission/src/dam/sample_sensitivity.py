@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from diagnostics import Run, write_csv
-from sample_stats import PAIRS, RULES, KEYS, load_npz, interior, neighbourhood
+from sample_stats import PAIRS, RULES, KEYS, load_npz, interior, neighbourhood, walls
 from vof_replay import fields
 
 ALTERNATES = ("dense7_pct","dense9_pct","near20_pct","near30_pct")
@@ -87,6 +87,65 @@ def check_support(src, dest, ratios):
     return out
 
 
+def distributions(selection, own, alpha, grid):
+    """Frame-mean histogram and pooled near-neighbour events in disjoint zones."""
+    count, near = grid["count"], grid["near25"]
+    if np.any(selection & ~own) or not np.all(selection.any(axis=(1,2))):
+        raise ValueError("Expected a nonempty subset of each own frame")
+    frame, j, i = np.nonzero(selection)
+    bins = np.minimum(count[frame,j,i], 9)
+    hist = np.bincount(10*frame+bins, minlength=len(selection)*10).reshape(-1,10)
+    fractions = 100*np.mean(hist/hist.sum(1, keepdims=True), axis=0)
+    by_n = {"n"+str(k)+"_pct":f for k,f in enumerate(fractions[:9])}
+    by_n["n9plus_pct"] = fractions[9]
+    denom = (selection*count).sum((1,2))
+    if not np.all(denom > 0):
+        raise ValueError("Missing particles for nearest-neighbour histogram")
+    last = 0.
+    for low, threshold in ((0, 20), (20, 25), (25, 30)):
+        arr = grid["near"+str(threshold)]
+        current = 100*np.mean((arr*selection).sum((1,2))/denom)
+        by_n[f"distance_{low}_{threshold}_pct"] = current-last
+        last = current
+    by_n["distance_30plus_pct"] = 100.-last
+    outer = walls(count.shape)
+    zones = [("common",selection), ("own_only",own & ~selection),
+             ("wall",np.broadcast_to(outer, own.shape)),
+             ("transition",~outer & ~own & (alpha > .25)),
+             ("gas_dominant",~outer & ~own & (alpha <= .25))]
+    usage = []
+    for name, mask in zones:
+        n, close = int(count[mask].sum()), int(near[mask].sum())
+        usage.append(dict(zone=name, particle_frames=n, close_frames=close,
+                          particles_share_pct=100.*n/count.sum(),
+                          close_share_pct=100.*close/near.sum() if near.sum() else np.nan))
+    if sum(x["particle_frames"] for x in usage)!=count.sum() or sum(x["close_frames"] for x in usage)!=near.sum():
+        raise ArithmeticError("Counts did not close")
+    return by_n, usage
+
+
+def partition(dest, ratios, data):
+    fields = dest/"fields"
+    hist, zones = [], []
+    grids = {g:load_npz(fields/f"{g}_new.npz") for g in "ABCD"}
+    for r in ratios:
+        a = {g:load_npz(fields/f"{g}{r}.npz")["alpha"] for g in "ABCD"}
+        mask = {g:interior(x, neighbourhood(x)) for g,x in a.items()}
+        for pair in PAIRS:
+            selected = mask[pair[0]] & mask[pair[1]]
+            for g in pair:
+                tag = dict(ratio=r,pair=pair,group=g)
+                record, events = distributions(selected, mask[g], a[g], grids[g])
+                hist.append(dict(**tag,**record))
+                zones.extend(dict(**tag,**row) for row in events)
+                ref = data[r,pair,g]
+                check = (record["n0_pct"], record["n8_pct"]+record["n9plus_pct"],
+                         record["distance_0_20_pct"]+record["distance_20_25_pct"])
+                np.testing.assert_allclose(check, [float(ref[k]) for k in KEYS], rtol=0., atol=2.e-12)
+    write_csv(dest/"tables"/"distribution.csv",hist)
+    write_csv(dest/"tables"/"zones.csv",zones)
+
+
 def consistency(src, dest, ratios):
     tables = dest/"tables"
     summary = read(tables, "summary")
@@ -103,6 +162,8 @@ def consistency(src, dest, ratios):
     write_csv(tables/"weights.csv", rows)
     write_csv(tables/"robustness.csv", contrast_ranges(summary, ratios))
     write_csv(tables/"support.csv", check_support(src, dest, ratios))
+    partition(dest, ratios, {(d["ratio"],d["domain"],d["group"]):
+                            {k:d["mean_"+k] for k in KEYS} for d in rows})
     print("Threshold cases per comparison", len(ratios)*len(RULES))
 
 
