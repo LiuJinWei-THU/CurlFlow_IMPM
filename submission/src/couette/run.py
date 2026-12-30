@@ -30,15 +30,17 @@ def radial_stats(pos, r0, mass):
 
 
 def config(label, n):
-    if label not in ('base', 'half', 'sparse', 'ordinary', 'phase', 'long', 'pilot'):
+    if label not in ('base', 'common', 'half', 'sparse', 'ordinary', 'phase', 'long',
+                     'longhalf', 'longphase', 'pilot'):
         raise ValueError(label)
     return dict(pph=3 if label in ('sparse', 'pilot') else 4,
-                phase=.375 if label == 'phase' else 0.,
+                phase=.375 if label in ('phase', 'longphase') else 0.,
                 condition=label not in ('ordinary', 'pilot'),
                 width=0. if label == 'pilot' else 2.,
-                turns=10 if label == 'long' else 2,
-                refine=2 if label == 'half' else 1,
-                frames=120 if label == 'base' and n == 16 else 0)
+                turns=10 if label.startswith('long') else 2,
+                refine=2 if label in ('half', 'longhalf') else 1,
+                frames=120 if label == 'base' and n == 16 else
+                60 if label == 'long' and n == 16 else 0)
 
 
 def directory(out, label, n, curl):
@@ -55,7 +57,13 @@ def run_one(out, label, n, curl):
     limit = min(.30*g.h/2, .075*g.h**2/MU)
     block = params['frames'] or 24
     per = int(np.ceil(PERIOD/(limit*block)))*block*params['refine']
+    if label == 'common':
+        # Match the N=32 baseline step exactly; the N=32 data need no rerun.
+        if n > 32:
+            raise ValueError("The common timestep is intended for N <= 32")
+        per = 4296
     dt = PERIOD/per
+    assert dt <= limit
     steps = per*params['turns']
     key = hashlib.sha256()
     for v in (f.pos, f.pv, f.mass, f.r0):
@@ -95,12 +103,12 @@ def run_one(out, label, n, curl):
             quarter = j//(per//4)
             if j > steps-per or (n == 16 and label == 'base'):
                 np.savez(dest/f'field{quarter:02d}.npz', u=f.u, pressure=f.p, time=j*dt)
-            if j == per or j == steps:
+            if j % per == 0:
                 np.savez(dest/f'particles{j//per:02d}.npz', pos=f.pos, pv=f.pv)
             if j % per == 0 or n >= 32:
                 print(tag, f"{j/per:.2f} turns, rms {dr:.5g}, max {worst:.5g}, "
                       f"{time.perf_counter()-start:.1f} s", flush=True)
-    assert np.array_equal(initial.shape, f.pos.shape)
+    assert initial.shape == f.pos.shape
     if frames:
         video.flush()
     with (dest/'history.csv').open('w', encoding='utf-8', newline='') as fp:
@@ -121,8 +129,11 @@ def run_one(out, label, n, curl):
 def suite():
     for n in (8, 12, 16, 24, 32, 48):
         yield 'base', n
-    for label in ('half', 'sparse', 'ordinary', 'phase', 'long'):
+    for label in ('half', 'sparse', 'ordinary', 'phase', 'long', 'longhalf', 'longphase'):
         yield label, 16
+    yield 'long', 24
+    for n in (8, 12, 16, 24):
+        yield 'common', n
     for n in (16, 24):
         yield 'pilot', n
 
