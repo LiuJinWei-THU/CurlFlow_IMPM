@@ -597,3 +597,23 @@ python -B tests/test_couette_results.py -v
 
 - `media/convergence` 比较基准步长及统一步长下的径向漂移，并展示两面壁的局部切应力误差。`media/long_history` 展示十圈、时间步减半及改变初始布点的结果。`media/feedback` 对照冻结场和耦合演化。
 - `media/walls` 给出最细网格的速度剖面和第一象限的壁面应力示例。速度在每个半径上取 512 个角度的平均值，明细在 `tables/profile.csv`。汇总表的应力统计覆盖整圆。`media/inner_rings` 选择 A 组初始内壁四格内最终漂移最大的物质点附近的同一窗口，按实际坐标展开初态与两组终态。
+
+## 二维 MAC-IMPM 圆柱绕流
+
+在 `submission` 下运行。独立 Fortran 目标 `mac_impm` 与图 19 共用几何、切割面压力投影和入口物质点序列，无须安装节点型 IMPM。Windows 上可用现有 `src\build.cmd` 编译和测试，也可按下方步骤用已配置的 Fortran 编译器与 CMake 构建。多配置生成器需要指定 Release 和相应的可执行文件路径。运行脚本使用 Python 3.9 以上的标准库，输出目录应当不存在。
+
+```powershell
+cmake -S src -B build/impRelease -DCMAKE_BUILD_TYPE=Release
+cmake --build build/impRelease
+ctest --test-dir build/impRelease --output-on-failure
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/fig19
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/half --case src/mac_impm/half_dt.nml
+python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/slide --policy slide
+```
+
+- 预测步参考 [Feng 等，2026，式（10）至（17）与附录（A3）](https://doi.org/10.1016/j.jcp.2026.115120)。两个交错速度分量各用 3×3 二次 B 样条做 P2G、计算物质点应力所需的速度梯度、内力积分和 G2P。按单位厚度令 Vp=h²/8、mp=ρVp，牛顿黏性应力 τ=μ(∇v+∇vᵀ)，μ=ρν。每步累加 −Vp τ∇N 到网格，显式更新后执行切割单元压力投影。G2P 用 3% PIC 和 97% FLIP，增量基准为力更新前的 P2G 速度。
+- 使用 Curl-Flow 图 19 的水平通道和自由滑移圆柱，外形为与通量开口相同的分段直线。域 3×1，圆心 (0.63,0.42)，半径 0.30。两端指定水平速度 U=1，上下壁竖直速度为 0。默认 60×20 格，初始匀速投影后按二次 B 样条赋给粒子，入口分层抖动布点，种子 190217。取 ρ=1、ν=0.0006，即 UD/ν=1000，作为有黏性且壁面允许滑移的方法对照。与 Feng 论文的壁面、出口、重撒点和时间推进设置有区别，不能作为其阻力系数验证。
+- 外边界超出模板的权重折回最近网格样点。固体覆盖面使用切向延拓。缺少有效粒子质量的开放面沿用上一步的投影速度，跳过该面黏性加速度，记录每帧内最大面数。每一组独立按步重建网格，使用同一固定步长。每 0.025 输出一帧，从 0 到 9 共 361 帧。主组每帧 5 个子步，半步对照每帧 10 个子步。
+- 三组仅切换步末 RK3 输运的三次取速。A 对两个交错分量分别双线性插值，每个分量 2×2 个面样点。B 用有效通量恢复流函数，向固体内填充同一壁面值，取九点二次 B 样条的旋转梯度。C 额外对 [Curl-Flow 式（13）](https://arxiv.org/abs/2104.00867) 的加法修正解析求导，作用带宽 h。各组新位置会反馈到下一次 P2G。
+- `halt` 沿用项目图 19 诊断规则，在 RK3 起终点连线上找首次接触，固定并退出后续 P2G，单独保留其质量账目。该处理会减少流动质量。补充的 `slide` 对照将剩余位移投影到接触切线，去除携带速度的向内法向分量，退至壁外 10⁻⁸h 并继续参与计算。出口移除，域内不重撒。三组采用同样的碰撞响应。
+- 每组输出 `case.csv`、`wall.csv`、`history.csv`、`mac.bin`、`points.bin`。二进制为本机小端流，每帧先按 Fortran 顺序依次保存 float64 的 u(nx+1,ny)、w(nx,ny+1) 到 mac.bin。points.bin 按帧依次写 active 和 held 个 float32 五元组 (x,z,uₚ,wₚ,id)，负 id 表示固定，速度为携带速度。时间历程中 hit_unique 为累计触壁人数，events 包括重复事件，empty_wake 为 1≤x<3 区域无活动物质点的网格比例。wall_rms 在每条离散壁面线段上取四个子段中点，按长度加权统计输运速度法向 RMS。max_div 为每帧内最大单元净通量绝对值除以 h²，dissipation 为该帧时段累积的黏性耗散。

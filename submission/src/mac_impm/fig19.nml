@@ -1,0 +1,3 @@
+&cylinder_case
+  ny=20, frames=361, substeps=5, seed=190217, nu=0.0006
+/
