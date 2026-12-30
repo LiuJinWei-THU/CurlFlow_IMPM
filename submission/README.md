@@ -485,3 +485,11 @@ python -B tests/test_sampling_results.py results/slosh/main $dest results/vof
 - `media` 中有可编辑文字和图形的 SVG 与高清 PNG。快照文件名数字为 64 Hz 下的帧序号。pairs 依次比较 A/C 和 B/D 的共同内部区域，own 采用各组自身区域。快照裁剪纵向图窗，数字覆盖全槽。图例中极近邻按粒子计，密集格和无点格按原网格计。
 - `sample_patch.py` 在 2.5 s 检查 x 属于 [0.125, 1.5) m、z 属于 [0.125, 0.50) m 的局部区域。用初始 64×32 点阵的相邻编号构成四边形，用当时四个顶点的均值判定所属区域。记录两个方向对边平均长度相对初始点距的变化，以及有向面积与初始面积之比。结果在 `tables/patch.csv` 和 `tables/quads.csv`。四边形为带编号的采样点构成的直边近似，含 δ 的算例还叠加人为移点。
 - 图形采用 [Matplotlib](https://matplotlib.org/) 和前文中文字体。单独验证采用 [Pillow](https://python-pillow.org/) 检查 PNG，核对 SVG 文本、逐帧原始分母、档案与页面数据，抽取 7 帧用全距离计算复核最近邻。若前文已留存 C 组前 4.5 s 的加密档案，还会逐帧核对这段的原格水占比。
+
+### 检查结论是否依赖水域判据或时间权重
+
+执行 `python -B src/dam/sample_sensitivity.py results/slosh/main results/vof_sampling`。若只完成部分档位，追加与统计命令相同的 `--ratios`。用 `python -B tests/test_sampling.py -v` 验证可控数据上的符号、分母和模板范围。
+
+- `tables/robustness.csv` 对每组配对统计差值范围和方向。all 包含全部网格和 6 种水域判据，guarded 要求邻域，centre_only 只看本格，main 仅改变 VOF 网格。higher 表示后一组更高，lower 表示后一组更低。不同判据来自同一轨迹，次数不能当作独立样本数。
+- `tables/weights.csv` 将各帧百分数等权平均，与汇集所有单元或粒子计数后再相除作比较。前者为主口径。两者的分母随时间变化，尤其在两组水域交叠较小时可能得出不同均值。
+- `tables/support.csv` 复查 C/D 到达每帧时最后一个求解步的原始速度模板。单个查询点需 3×3 控制点，在一个完整单元内所有查询点的并集为 4×4。检查这 16 个位置是否均在原来的两层外延或已知壁面内，不用后加的远场补全替代。该检查只对应当步的空间支撑范围，不排除历史输运误差。

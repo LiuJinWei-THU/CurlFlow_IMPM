@@ -7,11 +7,31 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"src"/"dam"))
 from sample_fields import particle_grid, reduce_water
+from sample_sensitivity import compare_weights, complete_stencils, sign_counts
 from sample_stats import (decompose, interior, metrics, neighbourhood, summary,
                           total, walls)
 
 
 class TestSampling(unittest.TestCase):
+    def test_pooled_vs_frame_mean(self):
+        data = [dict(domain="AC", group="A", cells=cells, points=points,
+                     holes=1, dense=1, close_points=2) for cells, points in [(2,8), (8,32)]]
+        stats = compare_weights(data, 4)[0]
+        self.assertEqual(stats["mean_empty_pct"], 31.25)
+        self.assertEqual(stats["pooled_empty_pct"], 20.)
+        self.assertEqual(stats["pooled_near_pct"], 10.)
+        summary = sign_counts([-.01, 0., 1.e-16, .002])
+        self.assertEqual((summary["higher"],summary["lower"],summary["equal"]), (1,1,2))
+
+    def test_whole_cell_support(self):
+        row = dict(start=np.array([[8.25,8.25]]), phi=np.ones((16,16)), c=np.zeros((19,19)))
+        valid = complete_stencils(row, 1.)
+        expected = np.zeros((16,16),bool)
+        expected[7:10,7:10] = True
+        np.testing.assert_array_equal(valid, expected)
+        row["phi"] *= -1.
+        self.assertTrue(complete_stencils(row, 1.).all())
+
     def test_area_and_axes(self):
         f = np.zeros((6, 6))
         f[0:3, 3:] = 1.
