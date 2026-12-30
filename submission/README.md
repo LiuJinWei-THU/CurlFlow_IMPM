@@ -399,3 +399,26 @@ python -B tests/test_annulus.py results/vof/ring
 
 - 解析水环内、外半径分别为 0.5、1.5 m。取向心通量 Q = 0.1 m²/s。由解析边积分沿生成树恢复流函数，其余边检验闭合。角度跨切口时增加整倍 Q，九点插值前按查询点所在分支减去相应的整倍 Q，再除以 h 交给原 Fortran 取速函数。跨内外圆的模板采用同一解析场延拓，未求解气体压力。
 - `ring.csv` 给出 32 × 2048 个等面积采样的速度相对 L2 误差、分片内速度差分散度、换切口误差和跨切口 RK3 检验。相对误差为比值。前缀 `raw` 表示同一套边积分恢复后直接跨切口插值。`circles.csv` 按样条分片拆弧，每段用八点 Gauss 积分求向内通量。`radial.csv` 给出内圆切口附近的径向速度。`crossing.csv` 对应额外叠加 1 rad/s 刚体旋转的独立测试，起点半径 0.85 m、极角 −0.25 rad，0.5 s 内用 512 个 SSP-RK3 步穿过切口。
+
+## 从初始水柱独立输运 VOF
+
+进入 `submission`。沿用短槽算例的 MPMsolver 源码和编译环境。用 Python 3.11–3.13，依赖见 `requirements-vof.txt`。Numba 用于几何通量、连通性和被动样点。下列命令需新的 full、half 和结果子目录，切勿覆盖已有原始轨迹。
+
+```powershell
+python -m pip install -r requirements-vof.txt
+.\src\dam\build.cmd --slosh
+python -B tests/test_vof.py -v
+$fields = 'build/dam/vof29'
+$vof = 'results/vof'
+python -B src/dam/slosh_case.py "$fields/full" --rate 512
+python -B src/dam/slosh_case.py "$fields/half" --groups C --dt 0.0009765625 --rate 1024
+python -B src/dam/vof_suite.py $fields $vof
+```
+
+- `vof_suite.py` 逐项计算。可用 `--only C4` 先跑一个，或另加 `--only C8 C16 traces` 指定其他未运行项目。完整组别见 `CASES`。若已有上节 64 Hz 原始短槽档案，另执行 `python -B src/dam/vof_suite.py $fields $vof --reference results/slosh --audit-only`，逐元素检查同期所有字段并核对 `motion.bin` 与 `steps.dat` 的 SHA-256。缺少任一推进步时拒绝在快照之间插值。
+- 组名首字母沿用 A/B/C/D。数字表示每个方向上的 VOF 细分倍数。四组 4 倍记录至 10 s，辅助算例至 4.5 s。连通表取 1.75 至 4.5 s 的每个原始时间步。后缀 z 交换首个扫掠方向，p8 和 p128 改变远空气延拓迭代次数，half 把几何输运 CFL 上限从 0.24 降为 0.12，dt 改用 IMPM 步长减半的独立 C 轨迹。每项均从初始矩形出发。
+- 水面积分数初值在 4 m × 2 m 水柱内为 1，外侧为 0。逐步读取相同的 RK 速度场，采用 Youngs 法向、直线分段重建和 [Weymouth 与 Yue 的方向分裂](https://www.sciencedirect.com/science/article/pii/S0021999109006974)。一个子步两次扫掠共用起始时刻的二值颜色，交替首方向。C/D 用样条端点流函数之差给出面通量。A/B 对双线性场直接积分，其离散面散度通常非零，输运区域面积可变。所有组均不重置界面，不回写压力、PIC/FLIP、移点或动量。B/D 的 δ 作用已经体现在后续求解器场内，VOF 不再额外平移。
+- 仅利用原来的压力掩码和步初含点格找回已存的两层空气控制点范围。范围内直接采用原系数。范围外由零开始作 32 次 Jacobi 平滑延拓，墙面仍为零并作奇延拓。记录每步输运前依赖额外延拓的水面积。时间戳为步末，粒子取步末位置，φ 取下一步输入，末帧无后继时填 NaN。
+- `tracks/*` 各轨迹的 `transport.csv` 记录面散度、面积、目标方格水占比、粒子数和 φ/h。目标方格为 x ∈ [5.5, 5.625)、z ∈ [0.75, 0.875) m。`alpha_*.npz` 按 128 步分块，`vof_replay.Archive.read(k)` 返回初始步 k=0 或第 k 步水面积分数。存档省略 ≤ 1e−18 的水占比，推进和统计仍使用原双精度值。
+- `connections.csv` 统计目标格中与顶部相通和隔开的气相占整格比例。相邻 PLIC 单元的气相在共用面上的重叠长度须大于该面长度的 1e−6，气相分数 ≤ 1e−10 的单元视为满水。`pockets.csv` 输出面积 ≥ 1e−4 m² 或与目标格相交的闭合区，编号仅在当前帧有效。形心按气相面积加权单元中心近似。可用 `vof_connect.py` 的 `--aperture` 和 `--suffix` 另存其他开口阈值的结果。连通性是离散诊断，精确夹断时刻与泡压需独立物理模型。
+- `traces` 中 f 表示按每个 IMPM 格每方向指定点数从水柱正向推进，n 表示从目标格用 n × n 个样点和反向 RK4 复核来源。p 为额外延拓次数，r 为每步 RK4 细分数。gap 和 tongue 分别取 2.21875 s 的零基 (31,12) 和 2.234375 s 的 (26,9)。这些样点不参与求解。
