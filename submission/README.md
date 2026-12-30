@@ -645,3 +645,14 @@ python -B src/mac_impm/audit.py results/mac_impm/fig19 results/mac_impm/half res
 ```
 
 D 与 A 使用相同的投影面速度取样方式和圆柱内自由滑移延拓，区别在于 RK3 各阶段的插值核。D 以面速度为系数，在两个错开半格的格点阵列上分别对 u 和 w 做 3×3 的二次 B 样条加权。外边界法向速度关于给定值奇延拓，确保两端 u=U、上下壁 w=0，切向速度用原来的常值延拓。D 不用流函数求导推进位置。四组均使用二次 B 样条传递质量和动量，初始投影速度、粒子布置与入流时序相同。后续位置反馈到 P2G，因此每组独立投影，速度场可以逐步出现差异。
+
+### 四组圆柱绕流同步画面
+
+添加 D 后，以下命令将四组图像和动画输出到各算例下的 `media4`，保留原三组 `media`。按 A、D、B、C 排列，上两行比较直接插值面速度的核，下两行比较流函数有无式（13）修正。蓝绿标示同一批来流点，红色表示固定的触壁点。时间、近壁放大倍率和横纵比例在各行相同。主实验包含 4 张 PNG、全帧与压缩版 MP4、每 4 帧抽取一次的 GIF。仅更新 GIF 可加 `--gif-only`，无需重写已有 MP4。
+
+```powershell
+python -B src/mac_impm/render.py results/mac_impm/fig19 --four
+python -B src/mac_impm/render.py results/mac_impm/half --four --still-only
+python -B src/mac_impm/render.py results/mac_impm/slide --four --still-only
+python -B tests/test_mac_impm_media.py results/mac_impm/fig19 --four
+```
