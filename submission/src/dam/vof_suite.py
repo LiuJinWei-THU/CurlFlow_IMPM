@@ -14,6 +14,8 @@ CASES += [("C"+str(m), "C", m, 4.5, 32, .24, False) for m in [1, 2, 8, 16]]
 CASES += [("C"+str(m)+"z", "C", m, 4.5, 32, .24, True) for m in [4, 8, 16]]
 CASES += [("C4p"+str(p), "C", 4, 4.5, p, .24, False) for p in [8, 128]]
 CASES += [("C4half", "C", 4, 4.5, 32, .12, False), ("C4dt", "C", 4, 4.5, 32, .24, False)]
+CASES += [("C8band", "C", 8, 4.5, 32, .24, False), ("C16band", "C", 16, 4.5, 32, .24, False),
+          ("C32", "C", 32, 4.5, 32, .24, False)]
 BACKWARD = [(n, 32, 1) for n in (64, 128, 256)]+[(128, 8, 1), (128, 128, 1), (128, 32, 2)]
 FORWARD = (2, 8, 16, 32)
 
@@ -33,7 +35,7 @@ def suite(source, dest, reference=None, only=None, audit_only=False):
             continue
         src = source/("half" if name == "C4dt" else "full")/group
         folder = dest/"tracks"/name
-        track(src, folder, ratio, end, passes, cfl, z_first)
+        track(src, folder, ratio, end, passes, cfl, z_first, sparse=ratio >= 32 or name.endswith("band"))
         history(folder, 1.75, 4.5, 1.e-6, "", 1)
     if not only or "traces" in only:
         base = source/"full"/"C"

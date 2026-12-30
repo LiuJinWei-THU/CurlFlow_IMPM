@@ -15,6 +15,7 @@ from vof_connect import snapshot, interval
 from vof_route import widest
 from vof_origins import sample
 from vof_forward import rk3
+from vof_band import band
 
 
 def rotation(n, samples=24):
@@ -42,6 +43,25 @@ def rotation(n, samples=24):
 
 
 class VolumeTests(unittest.TestCase):
+    def test_sparse_sweeps(self):
+        rng = np.random.default_rng(22)
+        for j in range(7):
+            f = np.zeros((60, 120))
+            f[4:36, 14:95] = 1.
+            if j % 2:
+                f[5:25, :40] = rng.random((20, 40))
+            g = f.copy()
+            psi = np.pad(rng.normal(size=(59, 119)), 1)
+            u, w = np.diff(psi, axis=0)*.6, -np.diff(psi, axis=1)*.6
+            full = advance(f, u, w, bool(j % 2))
+            sparse = band(g, u, w, bool(j % 2), .24, 0.)
+            self.assertEqual(full, sparse[:3])
+            np.testing.assert_array_equal(g, f)
+        g = np.zeros((6, 5))
+        g[2, 2] = 1.e-19
+        self.assertEqual(band(g, np.zeros((6, 6)), np.zeros((7, 5)))[3], 1.e-19)
+        self.assertFalse(g.any())
+
     def test_plane_inversion_and_partition(self):
         rng = np.random.default_rng(297)
         for x, z in [(0., 1.), (-1., 0.), (1.e-16, -1.), *rng.normal(size=(180, 2))]:

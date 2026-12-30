@@ -110,7 +110,7 @@ class Archive:
         return f.reshape(tuple(d["shape"]))
 
 
-def track(source, dest, ratio, end, passes=32, cfl=.24, z_first=False):
+def track(source, dest, ratio, end, passes=32, cfl=.24, z_first=False, sparse=False):
     start_time = perf_counter()
     run = Run(source)
     check(run)
@@ -139,7 +139,11 @@ def track(source, dest, ratio, end, passes=32, cfl=.24, z_first=False):
             unsupported, valid_target = 0., True
         balance = np.diff(u, axis=1)+np.diff(w, axis=0)
         div = np.max(abs(balance))/row["dt"]
-        sub, peak, repair = advance(f, u, w, reverse, cfl)
+        if sparse:
+            from vof_band import band
+            sub, peak, repair, dust = band(f, u, w, reverse, cfl)
+        else:
+            sub, peak, repair = advance(f, u, w, reverse, cfl)
         if sub % 2:
             reverse = not reverse
         x, z = (row["pos"]-BOX).T
@@ -151,6 +155,8 @@ def track(source, dest, ratio, end, passes=32, cfl=.24, z_first=False):
                          target_points=count, target_phi_over_h=phi, target_supported=int(valid_target),
                          extended_water_before_m2=unsupported, substeps=sub, cfl=peak,
                          max_roundoff=repair, max_face_div_s=div))
+        if sparse:
+            rows[-1]["dust_m2"] = dust*h*h
         pack.put(k, f, last=k == last)
         if k % 512 == 0 or k == last:
             print(dest.name, k/run.rate, "s, water", rows[-1]["water_m2"], "target",
@@ -158,6 +164,8 @@ def track(source, dest, ratio, end, passes=32, cfl=.24, z_first=False):
     write_csv(dest/"transport.csv", rows)
     meta = dict(case=run.config, steps=last, h=h, ratio=ratio, rate=run.rate,
                 end=end, passes=passes, cfl=cfl, z_first=z_first)
+    if sparse:
+        meta["sparse"] = True
     (dest/"meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
@@ -170,4 +178,5 @@ if __name__ == "__main__":
     ap.add_argument("--passes", type=int, default=32, help="Jacobi completion beyond both archived layers")
     ap.add_argument("--cfl", type=float, default=.24)
     ap.add_argument("--z-first", action="store_true")
+    ap.add_argument("--sparse", action="store_true", help="visit the moving interface band")
     track(**vars(ap.parse_args()))
