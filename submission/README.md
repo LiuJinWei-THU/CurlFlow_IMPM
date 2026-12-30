@@ -468,3 +468,20 @@ python -B src/dam/sample_stats.py $dest
 - `tables/summary.csv` 用 `ratio` 表示每方向 VOF 细分倍数，0 表示所有档位均判水的交集。`centre` 为本格百分比门槛，`guard=1` 表示需要八邻格。各组自身、四组交集及两两交集分别记作 own、ABCD 及组名组合。A/B 使用双线性，C/D 使用 Curl-Flow，B/D 开启 δ。`contrasts.csv` 为后一组减前一组的百分点差，含 1 s 分段。主表另测密集门槛 7、8、9 和近邻距离门槛 0.20、0.25、0.30 倍初始点距。
 - `frames*.csv` 存主判据逐帧分母、计数和百分比。空格和密集格分别为 0 点和至少 8 点，除以统计区格数。极近邻以选区内物质点为分母，对全体粒子寻找最近的另一点，距离严格小于 0.015625 m 的每个粒子计一次。`attribution.csv` 固定原分母，拆分气相主导、界面过渡、贴壁和内部四项。单独记录原掩码漏掉的满水无点格。网格变化、壁面及本步 δ 影响另存 `stability.csv`、`wall.csv` 和 `shift.csv`。
 - 沿用 [NumPy](https://numpy.org/) 读取数组和求面积、[SciPy](https://scipy.org/) 的空间树与邻域最小值、[Numba](https://numba.pydata.org/) 加速已有 VOF 输运。粒子更新、压力和动量映射保持不变。VOF 跟随各组速度，不能视为实测液面。
+
+### 查看配对快照与局部变形
+
+在上一步全部水域与统计表完成后运行。若只计算了部分细分倍数，以下每条命令都追加相同的 `--ratios` 参数，例如 `--ratios 4 8`。
+
+```powershell
+$dest = 'results/vof_sampling'
+python -B src/dam/sample_plots.py results/slosh/main $dest results/vof
+python -B src/dam/sample_patch.py results/slosh/main $dest
+python -B src/dam/sample_view.py results/slosh/main $dest
+python -B tests/test_sampling_results.py results/slosh/main $dest results/vof
+```
+
+- 用支持 DecompressionStream 的浏览器直接打开 `viewer.html`，不需要服务器。可以更改水域、阈值、时间和纵向显示范围，点选同一位置核对格内物质点数与水占比。横纵坐标按 h/512 存储，水占比以整数百分比区间呈现，水域门槛与极近邻分类在量化前后核对。统计始终来自双精度坐标和水面积分数。
+- `media` 中有可编辑文字和图形的 SVG 与高清 PNG。快照文件名数字为 64 Hz 下的帧序号。pairs 依次比较 A/C 和 B/D 的共同内部区域，own 采用各组自身区域。快照裁剪纵向图窗，数字覆盖全槽。图例中极近邻按粒子计，密集格和无点格按原网格计。
+- `sample_patch.py` 在 2.5 s 检查 x 属于 [0.125, 1.5) m、z 属于 [0.125, 0.50) m 的局部区域。用初始 64×32 点阵的相邻编号构成四边形，用当时四个顶点的均值判定所属区域。记录两个方向对边平均长度相对初始点距的变化，以及有向面积与初始面积之比。结果在 `tables/patch.csv` 和 `tables/quads.csv`。四边形为带编号的采样点构成的直边近似，含 δ 的算例还叠加人为移点。
+- 图形采用 [Matplotlib](https://matplotlib.org/) 和前文中文字体。单独验证采用 [Pillow](https://python-pillow.org/) 检查 PNG，核对 SVG 文本、逐帧原始分母、档案与页面数据，抽取 7 帧用全距离计算复核最近邻。若前文已留存 C 组前 4.5 s 的加密档案，还会逐帧核对这段的原格水占比。

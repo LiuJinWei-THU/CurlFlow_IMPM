@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>短槽溃坝 · 粒子分布逐帧对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f9;color:#14314b;font:14px/1.5 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1420px,96vw);margin:0 auto;padding:20px 0}
+header,.controls,.tools,.line,.key,.top,.timing{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.top,.line{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:17px}
+header span,.sub,footer,.details{color:#506982;font-size:13px}
+.controls{margin-top:14px;border-top:2px solid #007f76;background:white;padding:12px 15px 6px}
+label{display:flex;align-items:center;gap:7px}
+select,button{border:1px solid #c4d4de;background:white;border-radius:5px;color:#153852;font:inherit;padding:5px 9px}
+button{cursor:pointer}button:hover,button:focus-visible{color:#006b62;background:#e3f4f2;border-color:#4c9f96}
+input{accent-color:#007f76}
+.timing{background:white;padding:8px 15px}
+#time{font-size:18px;color:#00746c;font-weight:bold;min-width:124px}
+#frame{flex:1;min-width:120px}
+.tools{gap:6px}
+.tools button{font-size:12px;padding:4px 7px}
+.key{padding:10px 0;gap:16px;font-size:13px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+i{display:inline-block;width:12px;height:12px;background:var(--c)}
+i.dot{border-radius:50%;width:9px;height:9px}
+#cards{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+article{background:white;border:1px solid #dce6eb;border-radius:7px;padding:11px 14px}
+.top{margin-bottom:6px}
+.badge{color:#007368;font-weight:bold}
+canvas{display:block;width:100%;height:auto;border:1px solid #bacdd7;cursor:crosshair;background:#fcfdfe}
+.line{justify-content:start;gap:8px 16px;font-size:13px;margin-top:5px}
+.line b{font-size:15px;color:#105878}
+.details{border-top:1px solid #d8e6ec;padding-top:5px;margin-top:6px;min-height:24px}
+#state{padding:10px 0;color:#00746c;font-size:14px}
+footer{padding:12px 0}#frameid{font-size:12px;color:#617789}
+@media(max-width:880px){#cards{grid-template-columns:1fr}h1{font-size:20px}.timing{gap:7px} #time{font-size:15px;min-width:98px}label{font-size:13px}}
+</style>
+<main>
+<header><h1>短槽溃坝 · 粒子分布逐帧对照</h1><span>0–10 s　·　64 帧/s　·　2,048 点/组　·　原网格 48 × 48</span></header>
+<div class="controls">
+<label>水域<select id="domain">
+<option value="paired">A 与 C、B 与 D 分别取交集</option>
+<option value="BC">B 与 C 取交集，比较替代效果</option>
+<option value="delta">A 与 B、C 与 D 分别取交集</option>
+<option value="own">各组自身</option>
+<option value="ABCD">四组交集</option>
+</select></label>
+<label>VOF 细分<select id="ratio"></select></label>
+<label>本格水占比<select id="centre"><option>90</option><option selected>95</option><option>99</option></select>%</label>
+<label><input id="guard" type="checkbox" checked>八邻格均 ≥ 90%</label>
+<label>纵向范围<select id="height"><option value="24">下部 3 m</option><option value="16">下部 2 m</option><option value="48">全槽 6 m</option></select></label>
+</div>
+<div class="timing">
+<output id="time"></output>
+<button id="back" aria-label="上一帧">−</button>
+<input type="range" min="1" max="640" value="160" id="frame" aria-label="帧">
+<button id="next" aria-label="下一帧">+</button>
+<span id="frameid"></span><div class="tools" id="shortcuts"></div>
+</div>
+<div class="key">
+<span><i style="--c:#c5e7ee"></i>统计水域</span><span><i style="--c:#e8f0f4"></i>其余含水区</span>
+<span><i class="dot" style="--c:#154c6d"></i>域内物质点</span>
+<span><i class="dot" style="--c:#8da1ae"></i>域外点</span>
+<span><i style="--c:#f7a62b"></i>无点格</span>
+<span><i style="--c:#e6d8ff;border:2px solid #6c43ac"></i>密集格 ≥ 8 点</span>
+<span><i class="dot" style="--c:#ca284c"></i>极近邻 &lt; 15.625 mm</span>
+</div>
+<div id="state" role="status">正在解压本地数据…</div>
+<div id="cards"></div>
+<footer>点选任何单元可在各组同步定位，重复点选可取消。图窗裁剪只改变显示。计数覆盖全槽，最外圈贴壁单元另计。最近邻在全部粒子中查找。<br>
+每块图横向为 0–6 m，原点在左下。细分只作用于 VOF，粒子数按原格统计。水占比显示整数区间，门槛判断和最近邻标签取自双精度数据。下方均值按每帧百分数等权计算。</footer>
+</main>
+<script>
+const ratios=@RATIOS@,means=@MEANS@;
+</script>
+<script id="payload" type="application/octet-stream">@BINARY@</script>
+<script>
+"use strict";
+const $=k=>document.getElementById(k),groups="ABCD",names=["双线性","双线性 + δ","Curl-Flow","Curl-Flow + δ"];
+const boxes={},nf=640,W=48,Q=2048,L=W*W,scale=26;
+let points,fields,chosen=-1;
+async function unpack(s){
+  let txt=atob(s),p=new Uint8Array(txt.length);
+  for(let i=0;i<txt.length;i++)p[i]=txt.charCodeAt(i);
+  const stream=new Blob([p]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Response(stream).arrayBuffer();
+}
+function eligible(a,t,guard){
+  const mask=new Uint8Array(L);
+  for(let y=1;y<W-1;y++)for(let x=1;x<W-1;x++){
+    const k=x+W*y;
+    if(a[k]<t)continue;
+    let ok=true;
+    if(guard)for(let j=k-W;j<=k+W;j+=W)if(a[j-1]<90||a[j]<90||a[j+1]<90)ok=false;
+    mask[k]=+ok;
+  }
+  return mask;
+}
+function info(g,r,f,t,guard){
+  const loc=groups.indexOf(g),offset=f*L,start=(f*4+loc)*Q*2;
+  const a=fields[ratios.indexOf(r)*4+loc].subarray(offset,offset+L);
+  const p=points.subarray(start,start+Q*2),n=new Uint16Array(L),ii=new Uint16Array(Q);
+  for(let k=0;k<Q;k++){ii[k]=((p[2*k]&32767)>>9)+W*(p[2*k+1]>>9);n[ii[k]]++}
+  return {g,a,p,n,ii,own:eligible(a,t,guard)};
+}
+function combine(ids,states){
+  const mask=states[ids[0]].own.slice();
+  for(const g of ids.slice(1))for(let i=0;i<L;i++)mask[i]&=states[g].own[i];
+  return mask;
+}
+function ratio(v,total){return total?(100*v/total).toFixed(3)+"%":"—"}
+function draw(s,mask,domain,tag){
+  const {g,a,p,n,ii}=s,box=boxes[g],cv=box.querySelector("canvas"),h=+$("height").value;
+  cv.width=W*scale;cv.height=h*scale;
+  const c=cv.getContext("2d"),groupsOfPoints=[[],[],[]];
+  let cells=0,empty=0,dense=0,seen=0,near=0;
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++){
+    const k=j*W+i,x=i*scale,y=(h-1-j)*scale;
+    if(mask[k]){
+      cells++;empty+=n[k]===0;dense+=n[k]>=8;
+      c.fillStyle=n[k]===0?"#f7a62b":n[k]>=8?"#e6d8ff":"#c5e7ee";
+      c.fillRect(x,y,scale,scale);
+      if(n[k]>=8||n[k]===0){
+        c.strokeStyle=n[k]===0?"#ae5906":"#6c43ac";c.lineWidth=2.6;
+        c.strokeRect(x+1.3,y+1.3,scale-2.6,scale-2.6);
+      }
+    }else if(a[k]){
+      c.fillStyle="rgba(196,216,226,"+(a[k]*.0044)+")";c.fillRect(x,y,scale,scale);
+    }
+  }
+  for(let k=0;k<Q;k++){
+    const kind=!mask[ii[k]]?0:p[k*2]&32768?2:1;
+    seen+=kind>0;near+=kind===2;
+    groupsOfPoints[kind].push(k);
+  }
+  for(let d=0;d<3;d++){
+    c.fillStyle=["#8da1ae","#154c6d","#ca284c"][d];c.beginPath();
+    const rad=[2.75,3.55,5.6][d];
+    for(const k of groupsOfPoints[d]){
+      const x=((p[k*2]&32767)+.5)*scale/512,y=(h-(p[k*2+1]+.5)/512)*scale;
+      c.moveTo(x+rad,y);c.arc(x,y,rad,0,2*Math.PI);
+    }
+    c.fill();
+  }
+  const avg=means[tag+"-"+domain+"-"+g];
+  box.querySelector(".badge").textContent=(domain==="own"?"自身":domain+" 交集")+" · "+cells+" 格 / "+seen+" 点";
+  const counts=[[empty,cells],[dense,cells],[near,seen]];
+  box.querySelector(".line").innerHTML=counts.map(([v,t],j)=>"<span>"+["空格","密集","极近邻"][j]+" <b>"+ratio(v,t)+"</b> "+v+"/"+t+"</span>").join("");
+  box.querySelector(".sub").textContent="10 s 均值　"+avg.map((v,j)=>["空格 ","密集 ","极近邻 "][j]+v.toFixed(3)+"%").join("　　 ");
+  let note="点选单元可查看同一位置的水占比与粒子数";
+  if(chosen>=0){
+    const i=chosen%W,j=Math.floor(chosen/W),k=chosen;
+    const x=i*scale,y=(h-j-1)*scale;
+    c.lineWidth=6;c.strokeStyle="white";c.strokeRect(x,y,scale,scale);
+    c.lineWidth=3;c.strokeStyle="#091f35";c.strokeRect(x,y,scale,scale);
+    const water=a[k]===100?"100%":"["+a[k]+"%, "+(a[k]+1)+"%)";
+    note="("+i+", "+j+")　水占比 "+water+"　"+n[k]+" 点　"+(mask[k]?"计入":s.own[k]?"另一组未入选":"未进入本组内部水域")+(j>=h?"　超出图窗":"");
+  }
+  box.querySelector(".details").textContent=note;
+}
+function drawAll(){
+  if(!fields)return;
+  const r=+$("ratio").value,t=+$("centre").value,f=+$("frame").value-1,guard=+$("guard").checked;
+  const tag=[r,t,guard].join("-"),mode=$("domain").value;
+  const states={};for(const g of groups)states[g]=info(g,r,f,t,guard);
+  const pairs={paired:["AC","BD"],BC:["BC"],delta:["AB","CD"],own:["A","C","B","D"],ABCD:["ACBD"]}[mode];
+  let order=0;
+  for(const g of groups)boxes[g].hidden=true;
+  for(const pair of pairs){
+    const mask=combine(pair,states),field=mode==="own"||mode==="ABCD"?mode:pair;
+    for(const g of pair){
+      boxes[g].hidden=false;boxes[g].style.order=order++;
+      draw(states[g],mask,field,tag);
+    }
+  }
+  $("time").value=(f+1)/64+" s";$("frameid").textContent=(f+1)+" / 640";
+  $("back").disabled=f===0;$("next").disabled=f===639;
+}
+function jump(k){$("frame").value=k;drawAll()}
+async function main(){
+  const packed=$("payload").textContent.trim().split(/\s+/);
+  $("payload").remove();
+  points=new Uint16Array(await unpack(packed[0]));
+  if(points.length!==nf*4*Q*2)throw Error("粒子档案不完整");
+  const stride=4*Q*2;
+  for(let i=stride;i<points.length;i++)points[i]+=points[i-stride];
+  const f=[];
+  for(const data of packed.slice(1)){
+    const a=new Uint8Array(await unpack(data));
+    if(a.length!==nf*L)throw Error("水域档案不完整");
+    f.push(a);
+  }
+  if(f.length!==ratios.length*4)throw Error("缺失一组水域");
+  for(const g of groups){
+    const article=document.createElement("article");
+    article.innerHTML='<div class="top"><h2>'+g+'　'+names[groups.indexOf(g)]+'</h2><span class="badge"></span></div><canvas aria-label="'+g+' 组位置"></canvas><div class="line"></div><div class="sub"></div><div class="details"></div>';
+    $("cards").append(article);boxes[g]=article;
+    article.querySelector("canvas").onclick=e=>{
+      const rect=e.currentTarget.getBoundingClientRect(),h=+$("height").value;
+      const i=Math.min(47,Math.floor(W*(e.clientX-rect.left)/rect.width)),j=Math.max(0,h-1-Math.floor(h*(e.clientY-rect.top)/rect.height));
+      chosen=chosen===j*W+i?-1:j*W+i;drawAll();
+    };
+  }
+  for(const r of ratios)$("ratio").add(new Option(r+"×",r));
+  $("ratio").value=Math.max(...ratios);
+  for(const n of [142,143,160,232,256,352,384,512,640]){
+    const b=document.createElement("button");b.textContent=n/64+" s";b.onclick=()=>jump(n);$("shortcuts").append(b);
+  }
+  for(const k of ["domain","height","frame","ratio","centre","guard"])$(k).oninput=drawAll;
+  $("back").onclick=()=>jump(+$("frame").value-1);$("next").onclick=()=>jump(+$("frame").value+1);
+  fields=f;drawAll();$("state").hidden=true;
+}
+main().catch(e=>{$("state").hidden=false;$("state").textContent="数据无法显示。请使用支持本地解压的新版浏览器。"+e.message});
+</script>
+</html>
