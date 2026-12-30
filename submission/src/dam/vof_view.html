@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>短槽溃坝 · 同步逐步对照</title>
+<style>
+:root {font:15px/1.55 "Microsoft YaHei","PingFang SC",sans-serif;color:#142f46;background:#f3f7fa;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body{max-width:1320px;margin:auto;padding:24px clamp(12px,3vw,42px) 40px}
+h1,h2,p,figure{margin:0} h1{font-size:clamp(22px,2.4vw,31px);line-height:1.3}
+h2{font-size:17px} small,footer,#limits{color:#496377}
+header,.row,.legend,.strip,.jumps{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header{justify-content:space-between;align-items:baseline;padding-bottom:15px;border-bottom:3px solid #14618e}
+header p{font-weight:600;color:#21628c}
+section,figure{background:white;border:1px solid #d4e1e9;border-radius:10px}
+section{padding:14px 18px;margin:18px 0}
+button,select{font:inherit;color:inherit;background:#fff;border:1px solid #abbecc;border-radius:6px;padding:6px 12px}
+button:enabled:hover,button[aria-pressed="true"]{background:#125e87;border-color:#125e87;color:white}
+button:disabled{opacity:.45}
+input{width:100%;flex:1;min-width:90px;accent-color:#156389;margin:8px 0}
+#time{font-size:21px;font-weight:700;color:#125e87;min-width:110px}
+.row{justify-content:space-between}
+.strip{margin-top:10px}
+.jumps{gap:7px;font-size:13px;margin-top:10px}
+.jumps button{padding:3px 9px}
+.legend{font-size:14px;margin:12px 0;gap:14px}
+.legend span:before{content:"";display:inline-block;width:13px;height:13px;margin-right:5px;vertical-align:-1px;background:var(--c);border:1px solid #bdced7}
+.legend .box:before{background:none;border:2px solid #c33846;width:11px;height:11px}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+figure{padding:14px;min-width:0}
+.plot{position:relative;width:100%;outline:1px solid #bdced7;margin:10px auto 14px}
+.plot canvas,.plot img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.plot b{position:absolute;border:2px solid #bc2136;box-shadow:0 0 0 1.4px white,inset 0 0 0 1px white;pointer-events:none}
+figcaption strong{font-size:18px;display:block;color:#0f4f78}
+figcaption span{color:#445f73;font-size:14px}
+#limits{font-size:13px;margin-top:10px}
+footer{margin:16px 0;padding-top:12px;border-top:1px solid #b8cddc;font-size:14px}
+@media(max-width:820px){main{grid-template-columns:1fr}figure{max-width:540px;width:100%;margin:auto}section{padding:12px}.strip{gap:6px}button{padding:7px 9px}select{max-width:100%;font-size:16px}}
+</style>
+<header><h1>一格之内，水和空气各有多少？</h1><p>短槽溃坝　C 组 · Curl-Flow，δ 关闭</p></header>
+<section aria-label="选取探针和时间">
+  <div class="row">
+    <label>探针　<select id="pick">
+      <option value="0">浪头里的无点格</option>
+      <option value="1">回卷浪头下的气舌</option>
+      <option value="2" selected>右壁附近的无点格</option>
+    </select></label>
+    <span id="centre"></span>
+    <output id="time" for="slider"></output>
+  </div>
+  <div class="strip">
+    <button type="button" id="prev">上一步</button>
+    <input aria-label="物理时间" type="range" id="slider" step="1">
+    <button type="button" id="next">下一步</button>
+  </div>
+  <div class="jumps" id="jumps"></div>
+</section>
+<div class="legend">
+ <span style="--c:#428abd">水</span>
+ <span style="--c:#f2f7fa">VOF 连通空气</span>
+ <span style="--c:#ffbc55">VOF 与顶部隔开的气区</span>
+ <span class="box">同一物理方格</span>
+</div>
+<main aria-live="polite">
+ <figure><h2>原始物质点和 φ 标记</h2>
+   <div class="plot"><canvas id="markers" aria-label="粒子位置与原水格标记"></canvas><b></b></div>
+   <figcaption><strong id="mark"></strong><span id="phi"></span></figcaption>
+ </figure>
+ <figure><h2>VOF　16 倍细分</h2>
+   <div class="plot"><img id="im16" alt="十六倍网格水域和气相连通图"><b></b></div>
+   <figcaption><strong id="w16"></strong><span id="g16"></span></figcaption>
+ </figure>
+ <figure><h2>VOF　32 倍细分</h2>
+   <div class="plot"><img id="im32" alt="三十二倍网格水域和气相连通图"><b></b></div>
+   <figcaption><strong id="w32"></strong><span id="g32"></span></figcaption>
+ </figure>
+</main>
+<p id="limits"></p>
+<footer>
+  <p>左图深色点为物质点，浅蓝为 φ &lt; 0 的格子。后两图的水、连通空气和封闭空气均按红框总面积计算。气相连通性在整个槽内按相邻单元公共面上的气相重叠区判断。</p>
+  <p>每一步对应 1/512 s。取速场来自原 IMPM 计算，VOF 从 4 m × 2 m 水柱出发独立输运。逐步快照不做时间插值。封闭区颜色反映当前分辨率下的连通状态，未模拟气泡压力。</p>
+</footer>
+<script type="application/json" id="measurements"><!--MEASURED_FRAMES--></script>
+<script>
+"use strict";
+const E=id=>document.getElementById(id);
+const scenes=JSON.parse(E("measurements").textContent);
+const probes=[
+ {scene:0,p:0,k:1136,list:[1088,1120,1135,1136,1137,1144]},
+ {scene:0,p:1,k:1144,list:[1120,1141,1144,1256,1326,1359,1408]},
+ {scene:1,p:0,k:2048,list:[1792,1920,2032,2048,2082,2112,2176]}];
+const slider=E("slider"), pick=E("pick");
+const pct=a=>(a*100).toFixed(2)+"%";
+const seconds=k=>Number((k/512).toFixed(6))+" s";
+let scene, probe;
+function draw(k) {
+ k=Math.min(+slider.max,Math.max(+slider.min,k));
+ slider.value=String(k);
+ const r=scene.frames[k-Number(slider.min)], p=r.p[probe.p];
+ const [x0,x1,z0,z1]=scene.bounds, cols=x1-x0, rows=z1-z0;
+ const ctx=E("markers").getContext("2d"), m=44;
+ ctx.canvas.width=cols*m;
+ ctx.canvas.height=rows*m;
+ ctx.fillStyle="#f2f7fa";
+ ctx.fillRect(0,0,cols*m,rows*m);
+ ctx.strokeStyle="#86afc6";
+ ctx.lineWidth=1;
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+   const bit=y*cols+x;
+   if(r.grid[bit>>3] & (128>>(bit%8))){
+     ctx.fillStyle="#a8cee6";
+     ctx.fillRect(x*m,(rows-y-1)*m,m,m);
+   }
+   ctx.strokeRect(x*m,(rows-y-1)*m,m,m);
+ }
+ ctx.fillStyle="#133654";
+ for(let l=0;l<r.dots.length;l+=2){
+   ctx.beginPath();
+   ctx.arc(r.dots[l]/1000*m,(rows-r.dots[l+1]/1000)*m,cols>12?4.2:3.1,0,2*Math.PI);
+   ctx.fill();
+ }
+ E("mark").textContent="格内 "+p[0]+" 点　"+(p[1]<0?"水格":"空气格");
+ E("phi").textContent="φ/h = "+(p[1]>=0?"+":"")+p[1].toFixed(4);
+ [16,32].forEach((n,t)=>{
+   E("im"+n).src="data:image/png;base64,"+r.tiles[t];
+   E("w"+n).textContent="水占 "+pct(p[2+t][0]);
+   E("g"+n).textContent="连通空气 "+pct(p[2+t][1])+"　封闭空气 "+pct(p[2+t][2]);
+ });
+ E("time").textContent=seconds(k);
+ slider.setAttribute("aria-valuetext",seconds(k));
+ E("prev").disabled=k===+slider.min;
+ E("next").disabled=k===+slider.max;
+ for(const b of E("jumps").children)b.setAttribute("aria-pressed",String(k===Number(b.value)));
+}
+function choose(){
+ probe=probes[+pick.value];
+ scene=scenes[probe.scene];
+ const [x0,x1,z0,z1]=scene.bounds, [i,j]=scene.probes[probe.p];
+ E("centre").textContent="格心 ("+(i+.5)/8+", "+(j+.5)/8+") m";
+ E("limits").textContent="视窗　x = "+x0/8+"–"+x1/8+" m，z = "+z0/8+"–"+z1/8+" m　｜　红框边长 0.125 m";
+ for(const plot of document.querySelectorAll(".plot")){
+   plot.style.aspectRatio=(x1-x0)+"/"+(z1-z0);
+   const box=plot.querySelector("b").style;
+   box.left=pct((i-x0)/(x1-x0));
+   box.top=pct((z1-j-1)/(z1-z0));
+   box.width=pct(1/(x1-x0));
+   box.height=pct(1/(z1-z0));
+ }
+ slider.min=scene.frames[0].k;
+ slider.max=scene.frames[scene.frames.length-1].k;
+ E("jumps").replaceChildren();
+ for(const n of probe.list){
+   const b=document.createElement("button");
+   b.type="button"; b.value=String(n); b.textContent=seconds(n);
+   b.addEventListener("click",()=>draw(n));
+   E("jumps").appendChild(b);
+ }
+ draw(probe.k);
+}
+slider.addEventListener("input",()=>draw(+slider.value));
+E("prev").addEventListener("click",()=>draw(+slider.value-1));
+E("next").addEventListener("click",()=>draw(+slider.value+1));
+pick.addEventListener("change",choose);
+choose();
+</script>
+</html>

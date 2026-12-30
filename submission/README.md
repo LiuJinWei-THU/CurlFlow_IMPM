@@ -427,3 +427,18 @@ python -B src/dam/vof_suite.py $fields $vof
 
 - `vof_suite.py` 的 C32 使用 1536 × 1536 个 VOF 单元，原 IMPM 网格仍为 48 × 48。为减少计算量，`vof_band.py` 每个物理步先找到混合格和相邻异相格，只在可能变化的区域扫掠。某格发生变化就把它的邻格加入后续扫掠。流体和空气远场的纯相常值格无需重复更新。
 - C8band、C16band 分别与全域扫掠的 C8、C16 交叉验证。可单独执行 `python -B src/dam/vof_suite.py $fields $vof --only C8band C16band C32`。此加速版本在每次方向更新后去掉水占比不超过 1e−18 的浮点尾数，并在 `dust_m2` 中逐步记录扣除量，不作全局归一化。单元测试另在阈值关闭时逐元素比较两种扫掠。
+
+### 气相来源、原始数据和逐步对照
+
+完成圆环测试与全部 `vof_suite.py` 算例后在同一目录执行。C32z 也采用界面稀疏扫掠，用于核对改变起始扫掠方向的影响。
+
+```powershell
+python -B src/dam/vof_analysis.py $fields $vof
+python -B src/dam/vof_plots.py $fields $vof
+python -B src/dam/vof_gallery.py $fields $vof
+python -B tests/test_vof_results.py $fields $vof
+```
+
+- `tables/cases.csv` 汇总主试验与辅助设置。主气区首次出现的统计窗口为 2.1–3.0 s，形心范围为 0.5 ≤ x < 4.25 m、0.5 < z < 1.8 m。取 0.05、0.10、0.15 m² 三个面积门槛并分别报告首次时刻。该量随离散界面分辨率变化。`near_4s.csv` 对照首扫方向和 4 s 前后各一步。`apertures.csv` 记录提高气相开口要求后的连通面积。路径文件给出沿共用气相面段中点通向顶部的坐标和开口长度。路径的最小单面开口不能直接当作气膜厚度。
+- `media` 为八组 PNG 和 PDF 图。可用 `vof_plots.py` 的 `--only annulus rollup empty_cells lineage target history groups sweep_order` 选择子集。中文字体配置沿用前述短槽图表。诊断专门对应本项目原 48 × 48 网格和指定物理位置。
+- `viewer.html` 离线可用，提供 2.125–2.75 s 和 3.5–4.34375 s 两个窗口的逐步画面。像素使用 128 级水占比着色，数值读自原双精度场。测试逐幅解码，核对关键帧方向、格内数值、控件数据与表格。回归检查以原始 512 Hz 的 C 组轨迹为准，其他编译器或改动后的算例应重新判断具体事件。
