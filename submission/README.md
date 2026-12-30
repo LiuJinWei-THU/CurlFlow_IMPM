@@ -617,3 +617,18 @@ python -B src/mac_impm/run.py build/impRelease/mac_impm.exe results/mac_impm/sli
 - 三组仅切换步末 RK3 输运的三次取速。A 对两个交错分量分别双线性插值，每个分量 2×2 个面样点。B 用有效通量恢复流函数，向固体内填充同一壁面值，取九点二次 B 样条的旋转梯度。C 额外对 [Curl-Flow 式（13）](https://arxiv.org/abs/2104.00867) 的加法修正解析求导，作用带宽 h。各组新位置会反馈到下一次 P2G。
 - `halt` 沿用项目图 19 诊断规则，在 RK3 起终点连线上找首次接触，固定并退出后续 P2G，单独保留其质量账目。该处理会减少流动质量。补充的 `slide` 对照将剩余位移投影到接触切线，去除携带速度的向内法向分量，退至壁外 10⁻⁸h 并继续参与计算。出口移除，域内不重撒。三组采用同样的碰撞响应。
 - 每组输出 `case.csv`、`wall.csv`、`history.csv`、`mac.bin`、`points.bin`。二进制为本机小端流，每帧先按 Fortran 顺序依次保存 float64 的 u(nx+1,ny)、w(nx,ny+1) 到 mac.bin。points.bin 按帧依次写 active 和 held 个 float32 五元组 (x,z,uₚ,wₚ,id)，负 id 表示固定，速度为携带速度。时间历程中 hit_unique 为累计触壁人数，events 包括重复事件，empty_wake 为 1≤x<3 区域无活动物质点的网格比例。wall_rms 在每条离散壁面线段上取四个子段中点，按长度加权统计输运速度法向 RMS。max_div 为每帧内最大单元净通量绝对值除以 h²，dissipation 为该帧时段累积的黏性耗散。
+
+### MAC-IMPM 结果核验和同步动画
+
+在 `submission` 下用 `python -m pip install -r requirements-fig19.txt` 安装后处理依赖。[NumPy](https://numpy.org/) 读取流文件并重新核算各网格的面通量，[Pillow](https://python-pillow.org/) 绘制同屏图及 GIF，[FFmpeg](https://ffmpeg.org/) 编解码 MP4，可使用系统程序或 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 提供的程序。需要微软雅黑、Noto Sans CJK 或苹方。先执行上节的三条运行命令，再执行下列命令。
+
+```powershell
+python -B src/mac_impm/audit.py results/mac_impm/fig19 results/mac_impm/half results/mac_impm/slide --out results/mac_impm/summary.csv
+python -B src/mac_impm/render.py results/mac_impm/fig19
+python -B src/mac_impm/render.py results/mac_impm/slide --still-only
+python -B tests/test_mac_impm_media.py results/mac_impm/fig19
+```
+
+`summary.csv` 给出三组接触策略与步长组合下共九次独立演化的统计。percent 的分母为初始及后续流入的所有物质点数，wall_rms_average 对各输出时刻的壁面法向 RMS 取算术平均，flux_error 由存档 MAC 面速度独立复算。固定触壁点的实验仅用于诊断插值。滑动组按物质点身份统计首次接触，同一物质点重复接触只计一次。
+
+`fig19/media` 中 initial、early、late、final 四张 PNG 对应 tU/H 为 0、3、6、9。蓝绿两色按生成时每四列物质点交替排列，同一物质点始终同色，红色表示固定的触壁点。左侧全通道和右侧局部图以相同纵横比例绘制实际坐标。comparison.mp4 为 1920×1080，compact.mp4 为 1152×648，均以 30 fps 播放全部 361 帧，末帧停留一秒。comparison.gif 为 1040×585，每四个计算输出时刻取一帧，共 91 帧。测试会重新检查计数、尾流覆盖、固定点和活动点身份、两端边界及通量，解码视频并与四张静态图比对。
