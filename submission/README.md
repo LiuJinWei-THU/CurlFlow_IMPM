@@ -513,3 +513,27 @@ python -B tests/test_sampling_results.py results/slosh/main $dest results/vof
 - `tables/weights.csv` 将各帧百分数等权平均，与汇集所有单元或粒子计数后再相除作比较。前者为主口径。两者的分母随时间变化，尤其在两组水域交叠较小时可能得出不同均值。
 - `tables/support.csv` 复查 C/D 到达每帧时最后一个求解步的原始速度模板。单个查询点需 3×3 控制点，在一个完整单元内所有查询点的并集为 4×4。检查这 16 个位置是否均在原来的两层外延或已知壁面内，不用后加的远场补全替代。该检查只对应当步的空间支撑范围，不排除历史输运误差。
 - `tables/distribution.csv` 给出逐帧等权平均的格内点数分布（0 至 8 点逐档和至少 9 点），并按最近邻距离分为 [0, 0.20)、[0.20, 0.25)、[0.25, 0.30)、[0.30, ∞) 倍初始点距。各档累加后应还原三项主指标。`tables/zones.csv` 用同一个物质点在一个时刻作为一次观测，分别统计共同内部、其余自身内部、整圈贴壁、其余过渡及气相主导五个互斥区域。close_share_pct 表示该区域占全体极近邻观测的比例，与统计区内的极近邻比例分母不同。
+
+### 冻结短槽 C 组 4 s 的速度场，检验质量加权约束
+
+在 `submission` 下执行。仅需要前述 C 组 64 Hz 归档和 `requirements-dam.txt` 中的库。已有 512 Hz 归档时，可按下方命令同时检验步初、步末动量的梯形平均。缺少逐步档案时去掉 `--full` 及其参数，程序只比较步末动量，不会用前一个 64 Hz 帧充当上一步。使用 [NumPy](https://numpy.org/) 计算质量加权量和奇异值分解，[SciPy](https://scipy.org/) 组装稀疏边矩阵、分解线性系统并独立检查秩。无需重跑 IMPM。
+
+```powershell
+python -B tests/test_frozen_mass.py -v
+python -B src/dam/frozen_mass.py results/slosh/main/C results/frozen_mass --full build/dam/vof29/full/C
+python -B tests/check_frozen_mass.py results/slosh/main/C results/frozen_mass
+```
+
+- `frozen_fit.py` 在第 2048 步的起始位置取速，使用投影后节点速度和更新过的物质点速度。复现 `dam_curl.f90` 的湿区边差最小二乘，将两项质量加权平均速度作为等式约束。按每轮新系数重选原单侧外推分支，稳定后检查该分支的最优性条件。仅支持各湿连通区接触槽壁的场。出现独立液滴、约束秩不足、限幅分支循环或模板缺失时停止。
+- `frozen_mass.py` 在内存副本上重放一步，并区分首次取速、RK3 位移除以步长和物质点保存速度。所有动能只含平面两个分量，取速场等效动能为 ½Σmₚ|V(xₚ)|²。它不回写粒子。输出中 `comparison.csv` 为主要量，`particles.csv` 为逐点分量，`regions.csv` 为分区和改变量，`walls.csv` 为单位厚度壁面通量，`limiter.csv` 记录分支切换，`controls.npz` 保存复核所需数据。区域先分一格宽的壁带，再按所在单元的八邻域有无干单元区分湿区边缘和内部。
+- `frozen_bounds.py` 放开边差目标和空气系数限制，仍用相同网格、二次样条和零壁值奇延拓，在粒子取速矩阵的质量加权列空间中分别求最小局部均方根差和最小等效动能。两项下限对应独立优化。结果和输入摘要在 `analysis.json`。测试用逐一激活控制点、列主元 QR 和增广系统复核两项下限。
+
+可选的原生复核仅编译原有 `dam_curl.f90` 与独立测试，不链接 IMPM。在已配置 Intel ifx 和 MSVC 的开发者 PowerShell 中执行。测试重新生成空气系数、对全部粒子取速和重放 RK3，在 `fortran.csv` 记录复核误差与原界面诊断结果。该诊断比较零水平集分段上的法向平均速度和原网格双线性速度。
+
+```powershell
+New-Item -ItemType Directory -Force build/dam/frozen_mass | Out-Null
+Push-Location build/dam/frozen_mass
+ifx /nologo /fp:precise /check:bounds /fpe:0 /traceback /heap-arrays /O2 /exe:verify.exe ../../../src/dam/dam_curl.f90 ../../../tests/test_frozen_native.f90
+Pop-Location
+python -B tests/check_frozen_mass.py results/slosh/main/C results/frozen_mass --native build/dam/frozen_mass/verify.exe
+```
