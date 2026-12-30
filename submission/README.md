@@ -583,3 +583,10 @@ python -B tests/test_couette_results.py -v
 - grad_i 和 grad_o 对末圈每一步及整圆取平均，方向取半径增加。切应力分量为 μ(∂uθ/∂r − uθ/r)，外壁必须扣除 1。tau_rel 是各角度、各时间的应力均方根误差除以解析值。mean_bias 是均值偏差。ft 与 torque 分别为以逆时针为正的流体作用在壁面上的切向标量积分与力矩，按单位轴向长度计算。balance_rel 比较物质点角动量增量与由重构剪切力推算的角冲量，以内壁解析力矩乘历时归一化。
 - orders.csv 给出相邻网格和全部网格的对数拟合阶数，分别计算基准和相同步长序列。operators.csv 在同一解析速度下分开检查壁面拟合、投影和初始 P2G。fields.csv 对每个末帧交叉应用两种取速，采用中心差分检查散度，比较每一条开放边的流量除以 h，并检查壁速及法向单侧导数。frozen.csv 是独立的冻结场轨迹检查。
 - 小范围调试可让 audit.py 和 test_couette_results.py 同时带 --partial，临时表格写入 interim。这个选项只检查已完整输出的配对，正式核验不加该选项。
+
+### 圆筒动画与粒子快照
+
+运行 `python -B src/couette/movie.py` 后用 `python -B tests/test_couette_movie.py -v` 检查。动画读取 16 格 base 和 long 的位置序列，用 [Pillow](https://python-pillow.org/) 绘制，通过 [FFmpeg](https://ffmpeg.org/) 编码 H.264。可在系统路径提供 FFmpeg，或使用 requirements-vof.txt 已包含的 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)。字体要求与前面的溃坝绘图相同。
+
+- `results/couette/media/two_turns.mp4` 和 `ten_turns.mp4` 为 1920 × 1080、24 帧每秒，含一秒末帧停留。每个动画中两组同步，短片与长片的播放速度和色标量程不同。所有点按保存的粒子身份着色。灰色附近表示初始半径，蓝色向内，红色向外。白圈追踪相同的四个物质点。
+- `turn_00.png`、`turn_01.png`、`turn_02.png`、`turn_05.png`、`turn_10.png` 为整圈快照。仅输出静态图可给 movie.py 加 --still-only。下方是内壁四格内的实际粒子位置，横坐标为当前方位角，纵坐标为当前距壁距离除以网格间距。
