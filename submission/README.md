@@ -590,3 +590,10 @@ python -B tests/test_couette_results.py -v
 
 - `results/couette/media/two_turns.mp4` 和 `ten_turns.mp4` 为 1920 × 1080、24 帧每秒，含一秒末帧停留。每个动画中两组同步，短片与长片的播放速度和色标量程不同。所有点按保存的粒子身份着色。灰色附近表示初始半径，蓝色向内，红色向外。白圈追踪相同的四个物质点。
 - `turn_00.png`、`turn_01.png`、`turn_02.png`、`turn_05.png`、`turn_10.png` 为整圈快照。仅输出静态图可给 movie.py 加 --still-only。下方是内壁四格内的实际粒子位置，横坐标为当前方位角，纵坐标为当前距壁距离除以网格间距。
+
+### 圆筒收敛图、壁面剖面与局部展开
+
+生成上节全部 CSV 后，运行 `python -B src/couette/figures.py` 和 `python -B tests/test_couette_figures.py -v`。依赖 [Matplotlib](https://matplotlib.org/) 与前述中文字体。生成可编辑文本的 SVG 和同名的 2560 × 1440 PNG。
+
+- `media/convergence` 比较基准步长及统一步长下的径向漂移，并展示两面壁的局部切应力误差。`media/long_history` 展示十圈、时间步减半及改变初始布点的结果。`media/feedback` 对照冻结场和耦合演化。
+- `media/walls` 给出最细网格的速度剖面和第一象限的壁面应力示例。速度在每个半径上取 512 个角度的平均值，明细在 `tables/profile.csv`。汇总表的应力统计覆盖整圆。`media/inner_rings` 选择 A 组初始内壁四格内最终漂移最大的物质点附近的同一窗口，按实际坐标展开初态与两组终态。
