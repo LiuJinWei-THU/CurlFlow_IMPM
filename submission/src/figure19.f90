@@ -16,7 +16,12 @@ program figure19
    real(dp) :: cx=0.63_dp,cy=0.42_dp,radius=0.30_dp,speed=1._dp
    real(dp) :: frame_dt=0.025_dp,cfl=0.5_dp,div_tol=1.e-11_dp
    logical :: jagged=.false.,flip=.false.
-   namelist /tunnel_experiment/ ny,cx,cy,radius,speed,frames,frame_dt,cfl,div_tol,density,seed,bins_y,jagged,flip
+   ! Optional controls for comparing passive and FLIP runs without changing
+   ! the advection, projection, transfer or collision routines.
+   logical :: stratified=.false.,save_mac=.false.
+   integer :: fixed_substeps=0
+   namelist /tunnel_experiment/ ny,cx,cy,radius,speed,frames,frame_dt,cfl,div_tol,density,seed,bins_y,jagged,flip, &
+                                stratified,fixed_substeps,save_mac
    character(1024) :: folder,config
    character, parameter :: method(2)=['a','c']  ! use the Figure 9 halt policy for both
    type :: flow_state
@@ -29,6 +34,7 @@ program figure19
    end type
    type(flow_state) :: flow(2)
    integer :: out,stats,stream,ios,n,frame,step,group,k,cases
+   integer :: fields,remaining
    integer :: active(2),hits(2),escaped(2),wake_x
    integer, allocatable :: status(:,:)
    real(dp) :: h,t,dt,target,bound,empty(2)
@@ -55,7 +61,9 @@ program figure19
    if (.not.all(ieee_is_finite([cx,cy,radius,speed,frame_dt,cfl,div_tol]))) error stop 'Nonfinite parameter'
    if (min(speed,frame_dt,cfl,div_tol,radius)<=0.or.cfl>1.or.frames<2) error stop 'Invalid time or solver parameters'
    if (ny<8.or.ny>512) error stop 'Invalid grid size'
-   if (flip) density=ppc*ny*ny
+   if (fixed_substeps<0) error stop 'Invalid fixed substep count'
+   stratified=stratified.or.flip
+   if (stratified) density=ppc*ny*ny
    if (bins_y==0) bins_y=ny
    if (density<1.or.bins_y<1.or.bins_y>4096.or.(.not.jagged.and.cx+radius>1)) &
       error stop 'Invalid size or obstacle overlaps wake sample region'
@@ -84,6 +92,7 @@ program figure19
    end if
    do frame=1,frames
       target=(frame-1)*frame_dt
+      remaining=fixed_substeps
       do while(t<target)
          ! Limit characteristic displacement by the largest MAC component.
          ! Split the remaining output interval evenly to avoid tiny last steps.
@@ -93,7 +102,14 @@ program figure19
                bound=max(bound,maxval(abs(g%u)),maxval(abs(g%v)))
             end associate
          end do
-         dt=(target-t)/max(1,ceiling((target-t)*bound/(cfl*h)))
+         if (fixed_substeps>0) then
+            if (remaining<1) error stop 'Incorrect fixed step schedule'
+            dt=(target-t)/remaining
+            if (dt*bound/h>cfl+64*epsilon(dt)) error stop 'Fixed substeps violate CFL limit'
+            remaining=remaining-1
+         else
+            dt=(target-t)/max(1,ceiling((target-t)*bound/(cfl*h)))
+         end if
          if (dt<=epsilon(t)*max(1._dp,t)) error stop 'Tunnel time step underflow'
          do group=1,cases
             call advance(flow(group),group)
@@ -108,6 +124,13 @@ program figure19
             call record_step(flow(group),dt,dt*bound/h)
          end do
       end do
+      if (frame>1.and.remaining/=0) error stop 'Incomplete fixed step schedule'
+      if (save_mac) then
+         ! Each frame: one shared passive field, or FLIP direct then curl.
+         do group=1,cases
+            write(fields) flow(group)%grid%u,flow(group)%grid%v
+         end do
+      end if
       do group=1,2
          call snapshot(group)
       end do
@@ -126,6 +149,7 @@ program figure19
    end do
    close(stats)
    close(stream)
+   if (save_mac) close(fields)
 contains
    subroutine advance(f,j)
       type(flow_state), intent(inout) :: f
@@ -154,7 +178,7 @@ contains
       real(dp) :: travel,r
       travel=speed*frame_dt*(frames-1)
       if ((3+travel)*density>1.e7_dp) error stop 'Reduce seed density or run duration'
-      if (flip) then
+      if (stratified) then
          call seed_flip(g,travel,seed,seeds)
          total=size(seeds,2)
       else
@@ -163,7 +187,7 @@ contains
          call seed_disk(seeds,seed,r,3+travel)
          seeds(1,:)=seeds(1,:)-travel
       end if
-      if (jagged.and..not.flip) then
+      if (jagged.and..not.stratified) then
          ! Concave corners can be cut on either side of the analytic wall.
          ! Seed the common fluid of the two target polygons on both grids.
          other_ny=merge(60,20,ny==20)
@@ -171,7 +195,7 @@ contains
       end if
       n=0
       do i=1,total
-         if (flip) then
+         if (stratified) then
             if (seeds(1,i)<-travel.or.in_obstacle(g,seeds(:,i))) cycle
          else if (jagged) then
             if (in_obstacle(g,seeds(:,i)).or.in_obstacle(other,seeds(:,i))) cycle
@@ -241,7 +265,7 @@ contains
       open(newunit=out,file=trim(folder)//'/settings.csv',status='replace',action='write')
       write(out,'(a)') 'nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y,jagged,wake_x,flip,ppc'
       write(out,'(*(g0,:,","))') g%nx,ny,h,cx,cy,radius,speed,frames,frame_dt,seed,density,bins_y, &
-           merge(1,0,jagged),wake_x,merge(1,0,flip),merge(ppc,0,flip)
+           merge(1,0,jagged),wake_x,merge(1,0,flip),merge(ppc,0,stratified)
       close(out)
       open(newunit=out,file=trim(folder)//'/segments.csv',status='replace',action='write')
       write(out,'(a)') 'x1,y1,x2,y2,body'
@@ -251,6 +275,8 @@ contains
       close(out)
       open(newunit=stream,file=trim(folder)//'/positions.bin',status='replace',action='write', &
            access='stream',form='unformatted')
+      if (save_mac) open(newunit=fields,file=trim(folder)//'/mac.bin',status='replace',action='write', &
+                         access='stream',form='unformatted')
       open(newunit=stats,file=trim(folder)//'/frames.csv',status='replace',action='write')
       write(stats,'(a)') 'frame,time,released,active_b,hit_b,exit_b,empty_b,active_c,hit_c,exit_c,empty_c'
       do i=1,cases

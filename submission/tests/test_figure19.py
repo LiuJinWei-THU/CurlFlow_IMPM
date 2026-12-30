@@ -161,31 +161,59 @@ def check_flip(folder, ny, jagged, direct):
     assert all(histogram[0,j] == histogram[3*ny-1,j] == 8 for j in range(ny))
 
 
-def run(exe, root, ny, jagged, flip=False):
-    folder = root / f"{ny}_{jagged}_{flip}"
+def run(exe, root, ny, jagged, flip=False, paired=False):
+    folder = root / f"{ny}_{jagged}_{flip}_{paired}"
     folder.mkdir()
     config = folder / "test.nml"
+    controls = ", stratified=.true., fixed_substeps=4, save_mac=.true." if paired else ""
     config.write_text(f"""&tunnel_experiment
   ny={ny}, frames={FRAMES}, frame_dt={DT}, density=1000,
-  seed=12345, bins_y={BINS}, cfl=0.45, jagged=.{str(jagged).lower()}., flip=.{str(flip).lower()}.
+  seed=12345, bins_y={BINS}, cfl=0.45, jagged=.{str(jagged).lower()}., flip=.{str(flip).lower()}.{controls}
 /
 """, encoding="ascii")
     subprocess.run([exe, folder, config], check=True)
     cfg, = rows(folder, "settings")
     expected = dict(nx=3*ny, ny=ny, h=1/ny, cx=0.63, cy=0.42, radius=0.30,
-                    speed=1, frames=FRAMES, frame_dt=DT, seed=12345, density=8*ny*ny if flip else 1000,
-                    bins_y=BINS, flip=int(flip), ppc=8*flip)
+                    speed=1, frames=FRAMES, frame_dt=DT, seed=12345, density=8*ny*ny if flip or paired else 1000,
+                    bins_y=BINS, flip=int(flip), ppc=8*(flip or paired))
     for key, value in expected.items():
         assert abs(float(cfg[key]) - value) < 1e-12, (key, cfg[key], value)
     assert int(cfg["jagged"]) == jagged and int(cfg["wake_x"]) == 1 + jagged
     direct = check_steps(folder, jagged)
     if flip:
         check_flip(folder, ny, jagged, direct)
-    return check_frames(folder, ny, jagged)
+    initial, releases = check_frames(folder, ny, jagged)
+    mac = folder / "mac.bin"
+    if not paired:
+        assert not mac.exists()
+        return initial, releases
+    assert len(direct) == 4*(FRAMES-1)+1
+    assert all(abs(float(s["dt"])-DT/4) < 1e-12 for s in direct[1:])
+    size = 8*((3*ny+1)*ny + 3*ny*(ny+1))
+    fields = mac.read_bytes()
+    assert len(fields) == size * FRAMES * (1 + flip)
+    if flip:
+        assert fields[:size] == fields[size:2*size]
+        assert fields[-size:] != fields[-2*size:-size]
+    return initial, releases, fields[:size]
+
+
+def check_schedule(exe, root):
+    passive = run(exe, root, 20, False, paired=True)
+    flip = run(exe, root, 20, False, flip=True, paired=True)
+    assert passive == flip, "Paired positions, arrivals or initial velocity fields differ"
+    folder = root / "invalid_schedule"
+    folder.mkdir()
+    for n in (-1, 1):
+        cfg = folder / "input.nml"
+        cfg.write_text(f"&tunnel_experiment\n ny=20, frames=2, cfl=0.1, fixed_substeps={n}\n/\n", encoding="ascii")
+        rejected = subprocess.run([exe, folder, cfg], capture_output=True)
+        assert rejected.returncode != 0, "Invalid step count / CFL must stop the calculation"
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
+        check_schedule(sys.argv[1], Path(tmp))
         for jagged in (False, True):
             coarse, fine = (run(sys.argv[1], Path(tmp), ny, jagged) for ny in (20, 60))
             assert coarse[0] == fine[0], "Grid-dependent initial seeds"
