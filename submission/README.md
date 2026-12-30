@@ -367,3 +367,21 @@ python -B src/dam/slosh_motion.py "$root/main"
 - A 和 B 采用节点取速，C 和 D 采用带受限二次外推的 Curl-Flow。B 与 D 在每次物理 RK3 更新后、下次映射前进行一次 δ 移点，保持物质点速度、质量与状态值。依照原文式（58）至（64），用单元为长度单位，节点超量是 Q1 形函数加权点面积总和超过节点基函数积分的部分。相对内部节点，直壁和角点容量分别减半和减至四分之一。令 Q 为所有节点超量平方和，位移取 −Q ∇Q / ‖∇Q‖²，分母为所有点的梯度平方和。若为零则跳过。壁面间隙默认 0.05h，只限制向墙内的人工位移，已更近的物质点不会被强推回。主算例不作回溯。
 - `motion.bin` 逐子步保存底排单元压力、对应 φ 和最终位置。B、D 另存物理输运后且移点前的位置。`flow.bin` 为同步帧，`slosh_motion.py` 检查每个子步的移点记录、所有同步帧的物理重放、下一步输入的一致性与原生水平集抽检，写入 `checks.csv`。
 - 可选复核在独立目录执行。时间步减半用 `--dt 0.0009765625`，空间和时间步同时减半加 `--n 16`。墙面间隙试验用 `--groups B D --gap 0.01` 或 `--groups B D --gap 0.10`。额外的 `--groups B D --backtrack` 仅用于诊断单步过冲。若 Q 增大，就将试探步长减半并重新施加墙边限制，最多减半 12 次，仍不降则保持输运后位置。该检查是本项目增加的敏感性试验。
+
+### 晃荡算例的统计、图表和视频
+
+在上面的 `$root` 下，主试验目录为 `main`。生成另外几个试验时，分别以 `half_dt`、`fine`、`gap01`、`gap10` 表示步长减半、步长与网格间距同时减半，以及两种墙面间隙。`descent`、`descent_half`、`descent_fine` 表示在主分辨率、半时间步和细网格上对 B、D 开启回溯。每个新目录分别运行上节的生成、核查和下面的统计命令。仅运行主试验也可生成图表及视频。
+
+```powershell
+python -B tests/test_slosh.py -v
+python -B src/dam/slosh_analysis.py "$root/main"
+python -B tests/test_slosh_results.py "$root/main"
+python -B src/dam/slosh_plots.py $root
+python -B src/dam/render_slosh.py "$root/main" "$root/media"
+python -B tests/test_slosh_media.py "$root/media"
+```
+
+- `summary.csv` 和 `periods.csv` 为全程及分段统计。`Rplus_pct` 是节点超量指标，按 100 √(平均 Q / 初始水体占格面积) 计算，主试验初始面积为 512 格。`close25_pct` 统计最近邻小于初始粒距 1/4 的点。对每帧各组最大的八连通占用区填孔并内缩两格，然后取交集。`empty_pct` 逐帧计算其中无点格比例再取平均。闭合空腔也可能计入。以上指标按每秒 64 帧统计，不含初态。
+- `pressure_sd_kPa` 在 6 < t ≤ 10 s 所有组始终浸水的底排单元中心，按各测点减去自身时间均值再取全体均方根。若发生自适应子步，则插值到以步长上限为间隔的等时间序列。`stations.csv` 给出测点横坐标。每组的 `history.csv` 含初态，`pressure.csv` 是各测点表压，`steps.csv` 逐步记录质心与移点，`paths.csv` 按粒子编号累计每个子步的实际人工位移长度。
+- `slosh_plots.py` 汇总现有目录为 `sensitivity.csv`，在 `paired.csv` 中另按 A/C、B/D 两两确定内部区域和测点。主算例图表按 10 s、64 Hz 设计。左下角压力尖峰图针对本机 48 × 48 主试验的特定事件，其他构建若没有相同事件，须以自身的 `pressure_events.csv` 为准。
+- 动画使用上节的中文字体、Pillow 与 FFmpeg。主算例的 `overview`、`particles`、`correction` 从初态起每两帧取一帧。`pressure` 从第一个同步投影帧起每帧保留。视频均为 1920 × 1080、32 fps，末帧停留一秒，压力以半速播放。可用 `--still-only` 仅输出快照，或用 `--modes particles pressure` 指定种类。动画测试完整解码并对照相应时刻的快照。
