@@ -442,3 +442,29 @@ python -B tests/test_vof_results.py $fields $vof
 - `tables/cases.csv` 汇总主试验与辅助设置。主气区首次出现的统计窗口为 2.1–3.0 s，形心范围为 0.5 ≤ x < 4.25 m、0.5 < z < 1.8 m。取 0.05、0.10、0.15 m² 三个面积门槛并分别报告首次时刻。该量随离散界面分辨率变化。`near_4s.csv` 对照首扫方向和 4 s 前后各一步。`apertures.csv` 记录提高气相开口要求后的连通面积。路径文件给出沿共用气相面段中点通向顶部的坐标和开口长度。路径的最小单面开口不能直接当作气膜厚度。
 - `media` 为八组 PNG 和 PDF 图。可用 `vof_plots.py` 的 `--only annulus rollup empty_cells lineage target history groups sweep_order` 选择子集。中文字体配置沿用前述短槽图表。诊断专门对应本项目原 48 × 48 网格和指定物理位置。
 - `viewer.html` 离线可用，提供 2.125–2.75 s 和 3.5–4.34375 s 两个窗口的逐步画面。像素使用 128 级水占比着色，数值读自原双精度场。测试逐幅解码，核对关键帧方向、格内数值、控件数据与表格。回归检查以原始 512 Hz 的 C 组轨迹为准，其他编译器或改动后的算例应重新判断具体事件。
+
+## 短槽内的粒子欠采样与聚集
+
+本节只读取已完成的四组短槽轨迹。先完成前文 `results/slosh/main` 的四组 64 Hz 验证及原区域统计，以及 `build/dam/vof29/full` 的四组 512 Hz 原始场。4 倍水域来自 `results/vof/tracks/{A,B,C,D}4`。如尚未生成，运行 `python -B src/dam/vof_suite.py build/dam/vof29 results/vof --only A4 B4 C4 D4`。在 `submission` 下用原来的 Python 环境执行。只生成尚不存在的加密目录，各轨迹均从 0 s 开始。
+
+```powershell
+$dest = 'results/vof_sampling'
+$src = 'build/dam/vof29/full'
+python -B tests/test_sampling.py -v
+foreach ($r in 8,16,32) {
+    $extra = @()
+    if ($r -eq 32) { $extra = @('--sparse') }
+    foreach ($g in 'A','B','C','D') {
+        python -B src/dam/vof_replay.py "$src/$g" "$dest/tracks/$g$r" --ratio $r --end 10 @extra
+        if ($LASTEXITCODE -ne 0) { throw 'VOF replay failed' }
+    }
+}
+python -B src/dam/sample_fields.py $src results/slosh/main results/vof $dest
+python -B src/dam/sample_stats.py $dest
+```
+
+- 快速检查时，最后两个命令均追加 `--ratios 4`，只取已有的 4 倍档案。新增轨迹后可用 `sample_fields.py` 的 `--skip-particles --ratios 8 16 32` 扩充水域缓存，最后用全部档位重做统计。32 倍使用现有稀疏扫掠，累计清理的尾数在 `fields/water32.csv` 中。程序检查同期的全部原始场、逐步移点记录、原始统计值和细网格水面积。
+- 每帧先将 VOF 按面积平均到原 48×48 网格。主口径取本格水占比至少 95%、八邻格各至少 90% 的内部单元。单列紧贴槽壁的一圈。只用 VOF 划区，格内粒子数为零仍进入分母。每个时间段左开右闭，对每帧百分数等权平均。无分母时返回缺失值并给出有效帧数。B、D 使用 δ 移点后位置，另用同一水域比较本步移点前后，不对 VOF 施加人为移点。
+- `tables/summary.csv` 用 `ratio` 表示每方向 VOF 细分倍数，0 表示所有档位均判水的交集。`centre` 为本格百分比门槛，`guard=1` 表示需要八邻格。各组自身、四组交集及两两交集分别记作 own、ABCD 及组名组合。A/B 使用双线性，C/D 使用 Curl-Flow，B/D 开启 δ。`contrasts.csv` 为后一组减前一组的百分点差，含 1 s 分段。主表另测密集门槛 7、8、9 和近邻距离门槛 0.20、0.25、0.30 倍初始点距。
+- `frames*.csv` 存主判据逐帧分母、计数和百分比。空格和密集格分别为 0 点和至少 8 点，除以统计区格数。极近邻以选区内物质点为分母，对全体粒子寻找最近的另一点，距离严格小于 0.015625 m 的每个粒子计一次。`attribution.csv` 固定原分母，拆分气相主导、界面过渡、贴壁和内部四项。单独记录原掩码漏掉的满水无点格。网格变化、壁面及本步 δ 影响另存 `stability.csv`、`wall.csv` 和 `shift.csv`。
+- 沿用 [NumPy](https://numpy.org/) 读取数组和求面积、[SciPy](https://scipy.org/) 的空间树与邻域最小值、[Numba](https://numba.pydata.org/) 加速已有 VOF 输运。粒子更新、压力和动量映射保持不变。VOF 跟随各组速度，不能视为实测液面。
