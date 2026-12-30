@@ -385,3 +385,17 @@ python -B tests/test_slosh_media.py "$root/media"
 - `pressure_sd_kPa` 在 6 < t ≤ 10 s 所有组始终浸水的底排单元中心，按各测点减去自身时间均值再取全体均方根。若发生自适应子步，则插值到以步长上限为间隔的等时间序列。`stations.csv` 给出测点横坐标。每组的 `history.csv` 含初态，`pressure.csv` 是各测点表压，`steps.csv` 逐步记录质心与移点，`paths.csv` 按粒子编号累计每个子步的实际人工位移长度。
 - `slosh_plots.py` 汇总现有目录为 `sensitivity.csv`，在 `paired.csv` 中另按 A/C、B/D 两两确定内部区域和测点。主算例图表按 10 s、64 Hz 设计。左下角压力尖峰图针对本机 48 × 48 主试验的特定事件，其他构建若没有相同事件，须以自身的 `pressure_events.csv` 为准。
 - 动画使用上节的中文字体、Pillow 与 FFmpeg。主算例的 `overview`、`particles`、`correction` 从初态起每两帧取一帧。`pressure` 从第一个同步投影帧起每帧保留。视频均为 1920 × 1080、32 fps，末帧停留一秒，压力以半速播放。可用 `--still-only` 仅输出快照，或用 `--modes particles pressure` 指定种类。动画测试完整解码并对照相应时刻的快照。
+
+## 圆环解析解和九点跨切口取速
+
+在 `submission` 目录执行。使用前述 Intel Fortran 环境。此测试只编译 `dam_curl.f90` 和 `annulus.f90`，无需 MPMsolver。其他平台可用 `python -B src/dam/build.py --annulus --fc gfortran` 编译并运行对应的无扩展名程序。
+
+```powershell
+.\src\dam\build.cmd --annulus
+New-Item -ItemType Directory -Force results/vof/ring
+.\build\dam\annulus\annulus.exe results/vof/ring
+python -B tests/test_annulus.py results/vof/ring
+```
+
+- 解析水环内、外半径分别为 0.5、1.5 m。取向心通量 Q = 0.1 m²/s。由解析边积分沿生成树恢复流函数，其余边检验闭合。角度跨切口时增加整倍 Q，九点插值前按查询点所在分支减去相应的整倍 Q，再除以 h 交给原 Fortran 取速函数。跨内外圆的模板采用同一解析场延拓，未求解气体压力。
+- `ring.csv` 给出 32 × 2048 个等面积采样的速度相对 L2 误差、分片内速度差分散度、换切口误差和跨切口 RK3 检验。相对误差为比值。前缀 `raw` 表示同一套边积分恢复后直接跨切口插值。`circles.csv` 按样条分片拆弧，每段用八点 Gauss 积分求向内通量。`radial.csv` 给出内圆切口附近的径向速度。`crossing.csv` 对应额外叠加 1 rad/s 刚体旋转的独立测试，起点半径 0.85 m、极角 −0.25 rad，0.5 s 内用 512 个 SSP-RK3 步穿过切口。

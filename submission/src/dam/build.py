@@ -32,15 +32,17 @@ def adapt(text):
     return text
 
 
-def compile_case(src=BASE, stock=False, debug=False, fc="ifx", slosh=False):
+def compile_case(src=BASE, stock=False, debug=False, fc="ifx", slosh=False, annulus=False):
+    if annulus and (slosh or stock):
+        raise ValueError("Build the annulus diagnostic separately")
     if slosh and stock:
         raise ValueError("The sloshing diagnostics require the coupled build")
     name = "stock" if stock else ("slosh" if slosh else "coupled")
-    build = SUB / "build" / "dam" / (name + ("_debug" if debug else ""))
+    build = SUB / "build" / "dam" / (("annulus" if annulus else name) + ("_debug" if debug else ""))
     build.mkdir(exist_ok=True, parents=True)
-    inputs = [src.resolve() / (unit + ".f90") for unit in UNITS]
+    inputs = [] if annulus else [src.resolve() / (unit + ".f90") for unit in UNITS]
     digest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
-    if not stock:
+    if not stock and not annulus:
         copy = build / "IncompressibleMPM.f90"
         copy.write_text(adapt(inputs[-2].read_text(encoding="utf-8-sig")), encoding="utf-8")
         inputs[-2:-1] = [HERE / "dam_curl.f90", HERE / "dam_delta.f90", HERE / "dam_hooks.f90", copy]
@@ -59,6 +61,9 @@ def compile_case(src=BASE, stock=False, debug=False, fc="ifx", slosh=False):
         subprocess.run([*cmd, *map(str, files)], cwd=build, check=True)
         return exe
 
+    if annulus:
+        print(link("annulus", [HERE/"dam_curl.f90", HERE/"annulus.f90"]))
+        return
     if not stock:
         test = link("test_dam", [HERE/"dam_curl.f90", SUB/"tests"/"test_dam_curl.f90"])
         subprocess.run([str(test)], cwd=build, check=True)
@@ -78,4 +83,5 @@ if __name__ == "__main__":
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--slosh", action="store_true", help="isolate short-tank builds from other dam tests")
     ap.add_argument("--fc", default="ifx")
+    ap.add_argument("--annulus", action="store_true", help="only the analytical cut and nine-point test")
     compile_case(**vars(ap.parse_args()))
