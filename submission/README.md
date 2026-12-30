@@ -537,3 +537,10 @@ ifx /nologo /fp:precise /check:bounds /fpe:0 /traceback /heap-arrays /O2 /exe:ve
 Pop-Location
 python -B tests/check_frozen_mass.py results/slosh/main/C results/frozen_mass --native build/dam/frozen_mass/verify.exe
 ```
+
+### 绘制 C 组冻结场的配对图和动能下限
+
+完成上节分析后运行 `python -B src/dam/frozen_plot.py results/frozen_mass`。使用 [Matplotlib](https://matplotlib.org/) 和前文配置的中文字体。输出 `media/paired` 和 `media/vertical` 的 PNG 和可编辑文字 SVG。
+
+- 两图均在相同的步初位置绘出物质点，图中纵坐标截取 0 至 2.25 m，涵盖本帧全部物质点。图内共用色标，末端三角表示超出显示范围的点。累计分布和动能计算保留全部数值。
+- 第一张图比较首次取速与各物质点保存速度的矢量差，并按质心运动和相对质心运动分解采样动能。第二张图展示竖向速度分量。右侧曲线只约束竖向平均速度，水平平均速度自由。下方两个下限同时要求水平和竖向均值匹配。
