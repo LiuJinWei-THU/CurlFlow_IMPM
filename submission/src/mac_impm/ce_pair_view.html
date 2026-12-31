@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆柱绕流 · Curl-Flow 与直接速度插值</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:#f1f5f7;color:#16334d;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1540px;margin:auto;padding:25px 35px}h1,h2,p{margin:0}
+h1{font-size:clamp(22px,2.3vw,32px)}h2{font-size:20px;margin-bottom:10px}
+header{border-top:4px solid #16334d;padding:17px 0}header p{color:#506778}
+header,nav,.links,.controls,.seek{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header,nav,.controls{justify-content:space-between}
+a{color:#00666f;text-underline-offset:4px;font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(350px,29%);gap:16px}
+article,section{background:white;border:1px solid #d2dfe6}
+section{display:flex;flex-direction:column}
+nav,.controls{padding:13px 18px;border-bottom:1px solid #d2dfe6}
+.controls{border:0;border-top:1px solid #d2dfe6}
+button{font:inherit;color:#183653;background:white;border:1px solid #c6d6de;cursor:pointer;border-radius:5px;padding:6px 12px;font-weight:550}
+button:hover{background:#e6f3f5}
+button[aria-pressed=true]{color:white;background:#183653;border-color:#183653}
+#toggle{background:#006b70;border:none;color:white;min-width:78px}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #e1984b;outline-offset:2px}
+.media{position:relative;aspect-ratio:16/9;width:100%;background:white;margin:auto}
+.media img,.media video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;cursor:pointer}
+.seek{flex:1;flex-wrap:nowrap}
+input{accent-color:#00666f;flex:1;min-width:90px}
+output{min-width:68px;font-weight:600}
+article{padding:19px 21px}
+article p{font-size:14px;color:#51697b;margin:9px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0 14px}
+th,td{padding:8px 2px;border-bottom:1px solid #dde6ed;text-align:right}
+th:first-child{text-align:left;font-weight:450}
+td:nth-child(2),th:nth-child(2){color:#154f90;font-weight:650}
+td:nth-child(3),th:nth-child(3){color:#b14722;font-weight:650}
+.lower{display:grid;align-items:center;grid-template-columns:1.7fr 1fr;gap:26px;margin-top:18px}
+.lower img{display:block;width:100%;border:1px solid #e1e8ec}
+.lower p{font-size:15px}.muted{color:#546d7f}
+footer{margin-top:15px;font-size:13px;color:#546d7f}
+#fault{color:#a43915;padding:8px 20px}
+@media(max-width:1140px){main{padding:18px}.grid,.lower{grid-template-columns:1fr}.lower{gap:14px}article{padding:16px}}
+@media(max-width:640px){main{padding:9px}nav,.controls{padding:10px}.links,.seek{gap:8px}body,button{font-size:14px}button{padding:6px 8px}.grid{gap:10px}article{padding:12px}table{font-size:13px}td,th{padding:6px 1px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><h1>圆柱绕流 · 两种物质点推进方式</h1>
+<p>MAC-IMPM　/　Re = 100　/　$nx × $ny 个单元　/　Δt = $dt s</p></div>
+<div class="links"><a href="$fc">C 组完整结果</a><a href="$fd">D 组完整结果</a>$pack</div>
+</header>
+<div class="grid">
+<section aria-label="对比动画">
+<nav aria-label="物理量和时刻">
+<div class="links"><button data-view="wake" aria-pressed="true">尾流三场</button><button data-view="near" aria-pressed="false">近壁 0.1h</button><button data-view="wall" aria-pressed="false">贴壁 0.01h</button></div>
+<div class="links"><button data-time="2">2 s</button><button data-time="20">20 s</button><button data-time="50">50 s</button><button data-time="100">100 s</button></div>
+</nav>
+<div class="media" id="stage">
+<video muted playsinline id="movie" preload="metadata" src="wake/movie.mp4"></video>
+<img id="still" src="wake/t100.png" alt="两组尾流对照快照">
+</div>
+<div hidden id="fault">此浏览器无法播放 MP4，请使用下面的 GIF 链接。</div>
+<div class="controls">
+<div class="seek"><button id="toggle">从头播放</button><input type="range" id="seek" min="0" max="$n" value="$n" aria-label="选择物理时刻"><output id="time">100.0 s</output></div>
+<div class="links"><a id="mp4" href="wake/movie.mp4">MP4</a><a id="gif" href="wake/movie.gif">GIF</a><a id="png" href="wake/t100.png">当前快照</a><button id="full">全屏</button></div>
+</div>
+</section>
+<article>
+<h2>计算结果对照</h2>
+<table><thead><tr><th>指标</th><th>C 组</th><th>D 组</th></tr></thead>
+<tbody>$metrics</tbody></table>
+<p>两组都从同一组 $pts 个物质点出发，圆柱无滑移，上下壁自由滑移。网格动量投影和补点规则相同。</p>
+<p>距壁面 0.1h 的范围用来比较近壁点数与初值，更窄的 ${limit}h 用来观察贴壁堆积。保护次数按物质点和步数累加。平均空格率取前 100 s 每 0.4 s 一次的补点前数据。</p>
+<p>圆周速度取 256 个位置上绝对值的最大值，再在 $low 至 $high s 内取时间平均。速度来自位置推进所用的插值场。</p>
+<div class="links"><a href="metrics.csv">数据表</a><a href="C_coverage.csv">C 组逐帧</a><a href="D_coverage.csv">D 组逐帧</a></div>
+</article>
+</div>
+<article class="lower">
+<a href="wall_audit.png"><img src="wall_audit.png" alt="固定同一面速度场时的壁面残差和独立推进时的近壁点数"></a>
+<div>
+<h2>同一个速度场，插值有多大影响</h2>
+<p>固定 C 组 100 秒时的投影面速度，在相同的 256 个圆周位置分别取速。左图中的直接插值曲线只替换了速度查询方法，与 D 组独立推进到 100 秒的流场不同。</p>
+<p>右图比较完整计算。近壁范围从 0.001h 扩大到 1h 后，表中列出初始和 100 秒的实际点数。计数包含分裂补点，并非质量密度。</p>
+<div class="links"><a href="same_field_100s.csv">周向速度</a><a href="distance_counts.csv">近壁范围</a><a href="wall_history.csv">逐帧核查</a></div>
+</div>
+</article>
+<article class="lower">
+<a href="comparison.png"><img src="comparison.png" alt="近壁点数与横向速度时程对比"></a>
+<div>
+<h2>如何解读两组差异</h2>
+<p>C 组先恢复流函数，在圆柱上同时满足常值和零法向导数，再求旋转梯度。D 组直接对交错网格上的两个速度分量做二次 B 样条插值，完全被固体覆盖的面取静止速度。</p>
+<p>两组使用相同的网格约束。D 组分别插值速度后，圆周上的速度可能重新偏离零。轨迹保护限制越界，不能消除插值残差。物质点会参与后续动量传递，两组随时间演化可以出现相位差。</p>
+<p>脱涡频率来自圆心下游 1.5D 处的物质点横向速度，数据窗口为 $low 至 $high s。以论文表 6 的 St = $ref 为参照。图 14 比较时刻为 2、20、50 和 100 s。</p>
+</div>
+</article>
+<footer>参考 Feng 等，<a href="https://doi.org/10.1016/j.jcp.2026.115120">Journal of Computational Physics 563 (2026) 115120</a>。图像与数据均来自本项目的 C、D 组复算。</footer>
+</main>
+<script>
+'use strict';
+const get=id=>document.getElementById(id);
+const movie=get('movie'),still=get('still'),bar=get('seek'),toggle=get('toggle');
+const fps=$fps,step=$step,end=$n;
+const tabs=[...document.querySelectorAll('[data-view]')],snaps=[...document.querySelectorAll('[data-time]')];
+let view='wake',k=end,playing=false,waiting=false;
+function mark(frame){
+  k=Math.max(0,Math.min(end,Math.round(frame)));
+  const t=Number((k*step).toFixed(7));
+  get('time').textContent=t.toFixed(1)+' s';
+  bar.value=String(k);
+  for (const btn of snaps) btn.setAttribute('aria-pressed',String(t===Number(btn.dataset.time)));
+  for (const btn of tabs) btn.setAttribute('aria-pressed',String(view===btn.dataset.view));
+  toggle.textContent=playing?'暂停':k===end?'从头播放':'播放';
+  const exact=[0,2,20,50,100].includes(t);
+  get('png').hidden=!exact;
+  if(exact)get('png').href=view+'/t'+String(t).padStart(3,'0')+'.png';
+  still.hidden=playing||!exact;
+  if(!still.hidden){
+    still.src=get('png').href;
+    still.alt=(view==='wake'?'尾流对照':'圆柱近壁对照')+' '+t+' 秒';
+  }
+}
+function align(){
+  if(movie.readyState<1){waiting=true;return;}
+  waiting=false;
+  movie.currentTime=(k+.03)/fps;
+  if(playing)movie.play().catch(e=>{if(e.name!=='AbortError'){playing=false;get('fault').hidden=false;mark(k);}});
+}
+function jump(frame){playing=false;movie.pause();mark(frame);align();}
+function switchTo(name){
+  if(name===view)return;
+  view=name;
+  waiting=true;
+  movie.pause();
+  get('mp4').href=view+'/movie.mp4';
+  get('gif').href=view+'/movie.gif';
+  movie.src=get('mp4').href;
+  get('fault').hidden=true;
+  mark(k);
+  movie.load();
+}
+for (const tab of tabs)tab.onclick=()=>switchTo(tab.dataset.view);
+for (const snap of snaps)snap.onclick=()=>jump(Number(snap.dataset.time)/step);
+bar.oninput=()=>jump(Number(bar.value));
+movie.onloadedmetadata=()=>{if(waiting)align();};
+movie.onended=()=>jump(end);
+movie.onerror=()=>{playing=false;get('fault').hidden=false;mark(k);};
+function tick(t){if(!waiting&&playing&&!movie.seeking)mark(Math.floor(t*fps+.001));}
+if('requestVideoFrameCallback' in movie){
+  function next(_,meta){tick(meta.mediaTime);movie.requestVideoFrameCallback(next);}
+  movie.requestVideoFrameCallback(next);
+}else movie.ontimeupdate=()=>tick(movie.currentTime);
+toggle.onclick=()=>{if(playing)jump(k);else{playing=true;mark(k===end?0:k);align();}};
+get('stage').onclick=()=>toggle.click();
+get('full').hidden=!document.fullscreenEnabled;
+get('full').onclick=()=>get('stage').requestFullscreen();
+mark(k);
+</script>
+</body>
+</html>

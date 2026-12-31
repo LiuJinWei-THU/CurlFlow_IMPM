@@ -743,3 +743,27 @@ python -B tests/check_ce14.py $case
 
 - 用浏览器直接打开算例目录下的 `index.html`，可在同一物理时刻切换流场、查看图 14 的四个快照、点击探针曲线定位动画。页面与 `media/`、`analysis/`、`frames.csv`、`probes.csv` 和 `case.json` 保持相对路径。`ce_report.py --pack` 还会生成演示素材包 `CE14-figures.zip`，包含同步 GIF 与 MP4、末帧及四时刻合图、频谱和表格。归档内不包含大型原始场和交互页面。用 `--compare` 时两次计算需具有相同的网格、物性、初始布点、补点时间间隔和测频区间。
 - `analysis/stages.csv` 在 6.1≤x/D≤14、3≤z/D≤7 的尾流区域计算速度大小与其中线镜像之差的均方根，并除以 U，记录在 `mirror_rms_over_U`。该量反映某个时刻的上下对称性，受脱涡相位影响。`analysis/comparison.csv` 对照主频、周期、各测法的 St 和相对文献值的偏差。
+
+### 无滑移圆柱的 D 组和 C、D 对照
+
+D 组用 `--method D`。投影后的两组都满足开放面通量平衡和圆周离散切向约束。C 组取近壁修正流函数的旋转梯度，D 组在交错速度格上直接做分量二次 B 样条插值。D 组的两个分量分别读取各自的九面模板，完全被固体覆盖的面取零，沿上下壁的法向分量取奇延拓，切向分量取偶延拓。两组只在 RK3 的三次位置取速中使用各自的场，G2P 动量更新、分裂补点、轨迹越界保护和时间推进参数均相同。D 组即使投影准确，直接插值后的圆周速度仍可能偏离零，程序分别输出 `slip_out` 和 `wall_n`、`wall_t`。C 组探针的辅助速度列为 `w_curl`、`u_curl`，D 组为 `w_direct`、`u_direct`，两者均以 `w_mp` 测频。
+
+完成上面的 C 组主算例后，可直接执行以下命令。两个求解过程相互独立，可在不同输出目录中同时启动。
+
+```powershell
+$case = 'results/mac_impm/ce14/paper'
+$d = 'results/mac_impm/ce14/direct'
+$pair = 'results/mac_impm/ce14/compare'
+python -B src/mac_impm/ce14.py build/ce/mac_impm.exe $d --method D
+python -B src/mac_impm/ce_data.py $d
+python -B src/mac_impm/ce_plot.py $d
+python -B src/mac_impm/ce_report.py $d --pack
+python -B tests/check_ce14.py $d
+python -B src/mac_impm/ce_pair.py $case $d $pair --pack
+python -B tests/check_ce_pair.py $case $d $pair
+```
+
+- 对照程序会核对两组参数、初始物质点、面速度、切割几何和输出时刻。`compare/index.html` 提供三场同屏与近壁放大两套动画和对应快照。独立查看 `wake/`、`wall/` 下的 GIF、MP4 和 PNG，或使用 `CE14-CD.zip`。配对输出的 `metrics.csv`、`comparison.png` 记录 St、近壁分布和保护事件。`C_coverage.csv` 和 `D_coverage.csv` 逐帧记录覆盖率和圆周速度。
+- 近壁计数取物质点与解析圆柱间距不超过 0.01h，每个点计一次，按输出时刻统计，不按质量加权。轨迹保护事件按点和时间步累计，同一点可能多次触发。法向与切向误差在 256 个圆周位置上取最大绝对值，除以 U。汇总表对测频区间内各时刻的该值求时间平均。近壁点数和轨迹保护次数不能互相替代。
+- 选取完全开放的流体单元统计空格率。每次分裂从相邻单元保留母点并在一个空单元内创建一个子点。在当前采样安排下，输出前的最近一个探针间隔只包含一次分裂检查，因此该时刻的补点前空格数等于补点后空格数加最近一个探针间隔的分裂增量。`analysis/coverage.csv` 记录单组的逐帧结果。比较使用 0.4 至 100 s 的 250 个样本计算平均补点前空格率。
+- 可在 100 s 的场数据写完后给 `ce_plot.py`、`ce_pair.py` 及对应检查脚本传入 `--fields-ready` 先生成和检查动画。200 s 测频结束后在单组目录依次运行 `ce_data.py`、`ce_plot.py --stills`、`ce_report.py` 和 `check_ce14.py`。两组的场与统计均齐备后用 `ce_pair.py` 的 `--tables-only --pack` 选项复用既有动画，并再次执行 `check_ce_pair.py`。
