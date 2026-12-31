@@ -159,13 +159,14 @@ contains
       end if
    end function
 
-   subroutine predict_project(g,field,x,vel,dt,nu,volume,power,missing)
+   subroutine predict_project(g,field,x,vel,dt,nu,volume,power,missing,probe)
       type(disk_field), intent(inout) :: g
       type(direct_samples), intent(inout) :: field
       real(dp), intent(in) :: x(:,:),dt,nu,volume
       real(dp), intent(inout) :: vel(:,:)
       real(dp), intent(out) :: power
       integer, intent(out) :: missing
+      integer, intent(in) :: probe
       type(direct_samples) :: before
       type(stencil), allocatable :: s(:),t(:)
       real(dp), allocatable :: mx(:,:),mz(:,:),fx(:,:),fz(:,:)
@@ -215,6 +216,9 @@ contains
          call stress_force(s(k),t(k),field%u(:,0:),field%v(0:,:),rho*nu,volume,fx,fz,d)
          power=power+d
       end do
+      ! Optional read-only trace before the explicit viscous increment.
+      ! Record the masses and forces themselves, not a second evaluation.
+      if (probe/=0) write(probe) mx,mz,fx,fz,g%u,g%v
       where (mx>eps.and.g%au>0) g%u=g%u+dt*fx/max(mx,eps)
       where (mz>eps.and.g%av>0) g%v=g%v+dt*fz/max(mz,eps)
       where (g%au<=0) g%u=0

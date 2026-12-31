@@ -14,7 +14,7 @@ program mac_impm
    type(disk_field) :: g
    type(direct_samples) :: f
    type(disk_stream) :: s
-   character(512) :: folder,config,policy
+   character(512) :: folder,config,policy,option
    character :: method
    real(dp), parameter :: frame_dt=0.025_dp,speed=1._dp,cx=0.63_dp,cz=0.42_dp,radius=0.30_dp
    integer :: ny=20,frames=361,substeps=5,seed=190217
@@ -25,9 +25,16 @@ program mac_impm
    real(dp) :: h,t,dt,volume,travel,power,max_div,max_cfl,loss,peak,interval,max_wall_diff
    real(dp), allocatable :: seeds(:,:),x(:,:),vel(:,:),frozen(:,:),born(:)
    logical :: hit,hold
+   integer :: probe
    logical, allocatable :: touched(:)
 
-   if (command_argument_count()/=4) error stop 'mac_impm folder case.nml A|B|C|D halt|slide'
+   if (command_argument_count()<4.or.command_argument_count()>5) &
+      error stop 'mac_impm folder case.nml A|B|C|D halt|slide [--probe]'
+   probe=0
+   if (command_argument_count()==5) then
+      call get_command_argument(5,option)
+      if (option/='--probe') error stop 'Unknown audit option'
+   end if
    call get_command_argument(1,folder)
    call get_command_argument(2,config)
    call get_command_argument(3,method,status=io)
@@ -74,6 +81,8 @@ program mac_impm
    close(io)
    open(newunit=out,file=trim(folder)//'/points.bin',status='new',access='stream',form='unformatted')
    open(newunit=fields,file=trim(folder)//'/mac.bin',status='new',access='stream',form='unformatted')
+   if (command_argument_count()==5) &
+      open(newunit=probe,file=trim(folder)//'/faces.bin',status='new',access='stream',form='unformatted')
    open(newunit=history,file=trim(folder)//'/history.csv',status='new')
    write(history,'(a)') 'frame,time,born,active,held,exited,hit_unique,events,empty_wake,wall_rms,'// &
       'max_div,max_cfl,max_missing,max_wall_spread,dissipation,kinetic,peak_speed'
@@ -89,7 +98,7 @@ program mac_impm
       max_cfl=0
       loss=0
       do j=1,merge(0,substeps,frame==1)
-         call predict_project(g,f,x(:,:n),vel(:,:n),dt,nu,volume,power,missing)
+         call predict_project(g,f,x(:,:n),vel(:,:n),dt,nu,volume,power,missing,probe)
          call recover_disk(g,s)
          peak=max(maxval(abs(g%u)),maxval(abs(g%v)))
          max_cfl=max(max_cfl,dt*peak/h)
@@ -140,6 +149,7 @@ program mac_impm
    end do
    close(out)
    close(fields)
+   if (probe/=0) close(probe)
    close(history)
    print '(a,1x,a,a,i0,a,i0,a,i0)',method,trim(policy),' entered=',n+held+escaped,' touched=',count(touched),' active=',n
 contains

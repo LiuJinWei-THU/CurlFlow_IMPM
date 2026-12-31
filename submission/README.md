@@ -656,3 +656,21 @@ python -B src/mac_impm/render.py results/mac_impm/half --four --still-only
 python -B src/mac_impm/render.py results/mac_impm/slide --four --still-only
 python -B tests/test_mac_impm_media.py results/mac_impm/fig19 --four
 ```
+
+### C、D 两种位置取速的黏性对照
+
+本节复用上面的 `fig19/C` 和 `fig19/D`，要求已完成两组 361 帧的碰壁固定实验。运行目录为 `submission`。先重新构建带有可选 `--probe` 输出的 Fortran 目标 `mac_impm`。使用 Python 3.9 以上版本和 `requirements-fig19.txt`，依赖和来源见前文。[NumPy](https://numpy.org/) 用于读写物质点、面场、掩膜和时空统计。
+
+```powershell
+cmake --build build/impRelease
+python -B src/mac_impm/inviscid.py build/impRelease/mac_impm.exe results/mac_impm/fig19 results/mac_impm/viscosity
+python -B src/mac_impm/visc_probe.py build/impRelease/mac_impm.exe results/mac_impm/fig19 results/mac_impm/viscosity
+python -B src/mac_impm/visc_fields.py results/mac_impm/fig19 results/mac_impm/viscosity
+python -B tests/test_viscosity.py results/mac_impm/fig19 results/mac_impm/viscosity
+```
+
+- `inviscid.py` 从有黏 C、D 的已存档参数生成无显式黏性的输入，追加到新目录 `viscosity/zero`，不覆盖旧结果。C 为完整 Curl-Flow，D 为直接插值两个交错面速度的二次 B 样条。两组各自配对，唯一改动是将 ν 从 0.0006 置零。密度、P2G、97% FLIP + 3% PIC、切割单元投影、位置推进、碰撞和入流处理都不变。对比核验了初始物质点记录、初始面速度、几何、输出时刻及累计入流。无显式黏性计算保留了传递与离散带来的数值耗散。
+- `visc_probe.py` 用完全相同的输入在临时目录逐组复算并逐字节核对五个原始结果文件。可选参数 `--probe` 只在显式黏性力更新前记录原数组。每个子步检查开放且不强制给定速度的面，保存 |Δt f/m| 最大的分量及其质量、力、更新前速度、预测速度至 `tables/probe_*.csv`。等效质量以单个物质点质量为单位。零黏度时增量为零，记录有效质量最小的面。低于或等于 10⁻¹⁰ 倍物质点质量的面沿用原有回退逻辑，不参与除法。
+- `visc_fields.py` 读取投影后的 MAC 面速度，横轴 x 向右，纵轴 z 向上。完整单元相对两面的均值得到中心速度。内顶点以相邻四面计算标量涡量 ω = ∂w/∂x − ∂u/∂z，逆时针为正。四面未完全开放的模板不参与统计。保留的网格值为 u/U、w/U、ωD/U。Δu 和 Δw 用同一时刻的有黏结果减去无显式黏性结果，矢量差的大小为 hypot(Δu, Δw)。均方根在全部选定时刻和空间采样点上等权计算。
+- `tables/fields.npz` 存放色标限幅前的场及坐标，维度按时间、z、x 排列，掩膜为 NaN。summary.csv、history.csv 记录分组及逐帧结果，pairs.csv、differences.csv 记录配对统计和差值历程。尾流 1≤x/H<3 共 800 个中心、760 个内顶点，远尾流为 1.5≤x/H<3。主统计保留全部 361 个时间点。pairs.csv 另给出移除各组全域矢量差峰值所在帧后的敏感性指标。尾流空格率只度量活动物质点覆盖。实际无滑移圆柱的边界层与脱涡不在本实验的验证范围内。
+- 有黏组圆柱直径雷诺数为 1000。自由滑移圆柱约束法向通流，碰撞判据与点的固定规则沿用原实验。固定触壁点退出后续质量、动量传递。ν=0 不改变这个规则。
