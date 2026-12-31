@@ -1,0 +1,3 @@
+# CE-MPM Fig. 14: the sparse operator and FFT are prepared in Python.
+-r requirements-fig19.txt
+scipy>=1.9

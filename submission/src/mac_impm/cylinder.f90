@@ -1,6 +1,7 @@
 ! Fig. 19 geometry and arrival process. Run one independent case per invocation.
 program mac_impm
    use iso_fortran_env, only: real32
+   use ce_run, only: run_ce14
    use ieee_arithmetic, only: ieee_is_finite
    use mac_grid, only: dp
    use disk_grid, only: disk_field,in_obstacle
@@ -28,6 +29,14 @@ program mac_impm
    integer :: probe
    logical, allocatable :: touched(:)
 
+   if (command_argument_count()==2) then
+      call get_command_argument(1,option)
+      if (trim(option)=='--ce14') then
+         call get_command_argument(2,folder)
+         call run_ce14(trim(folder))
+         stop
+      end if
+   end if
    if (command_argument_count()<4.or.command_argument_count()>5) &
       error stop 'mac_impm folder case.nml A|B|C|D halt|slide [--probe]'
    probe=0

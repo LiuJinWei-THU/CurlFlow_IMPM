@@ -688,3 +688,58 @@ python -B src/mac_impm/visc_index.py results/mac_impm/viscosity
 - 每个视图含 1920×1080 的 comparison.mp4 和 1280×720 的 compact.mp4，均含全部 361 帧和 30 帧末帧停留。1120×630 的 comparison.gif 每四帧抽取一次，并保留 tU/H=4.425，共 92 帧。测试逐张核对静态图，解码 GIF 和两个 MP4，并比对关键时刻、帧数与时长。
 - `visc_profile.py` 对末帧 1.5≤x/H<3 的 30 列速度逐行求平均。原网格上 20 个高度的水平速度及配对差值存入 `tables/profile.csv`，剖面图为 `velocity/profile.png`。浅色带标出 0.35≤z/H<0.55 内的四行，供解读局部减速和流量守恒。
 - `visc_index.py` 从 CSV 和同目录的 `visc_view.html` 模板生成 `results/mac_impm/viscosity/index.html`。用浏览器打开可切换场量、定位帧、查看时程与面质量诊断。保留四个媒体子目录和 tables 的相对位置。页面针对本次 60×20 网格和第 885 步的局部峰值，数值取自实测表。
+
+## CE-MPM 图 14　Re = 100 无滑移圆柱绕流
+
+本节命令在 `submission` 下执行。参考 Feng、Yin、Li 和 Liu 的 [JCP 563 (2026) 115120](https://doi.org/10.1016/j.jcp.2026.115120)，计算域见图 11，速度图的比较时刻见图 14，探针位置见第 5.3.1 节，频率参照表 6。这里用现有 MAC-IMPM 的 C 组推进位置，包含对原方法的数值扩展。保留原来的 `mac_impm folder case.nml A|B|C|D halt|slide` 以及自由滑移算例的结果文件格式。
+
+### 构建和运行
+
+建议使用 x64 的 Intel oneAPI Fortran 编译器和 Visual Studio 的 NMake 工具环境。默认构建仍为串行，长时 CE 算例可另外启用 OpenMP。请在相应的开发者终端执行以下命令。
+
+```powershell
+python -m pip install -r requirements-ce14.txt
+cmake -S src -B build/ce -G "NMake Makefiles" -DCMAKE_Fortran_COMPILER=ifx -DCMAKE_BUILD_TYPE=Release -DCE_OPENMP=ON
+cmake --build build/ce
+ctest --test-dir build/ce --output-on-failure
+$case = 'results/mac_impm/ce14/paper'
+python -B src/mac_impm/ce14.py build/ce/mac_impm.exe $case
+python -B src/mac_impm/ce_data.py $case
+python -B src/mac_impm/ce_plot.py $case
+python -B src/mac_impm/ce_report.py $case --pack
+python -B tests/check_ce14.py $case
+```
+
+- 若未启用 OpenMP，去掉 `-DCE_OPENMP=ON`。并行时需要 Intel 的 OpenMP 运行库在路径中。Python 启动器在 Windows 会检查 oneAPI 的默认安装目录。已运行过的输出目录不会被 `ce14.py` 覆盖，复算需要指定新目录。仅重做图像时复用已有算例目录，`ce_plot.py --stills` 仅制作快照，`--views sync particles close speed vorticity` 可选择部分视图。
+- 主算例耗时为数小时，需为物质点、面速度、稀疏因子和图像留出约 5 GB 空间。快速检查可以运行 `python -B tests/test_ce14.py build/ce/mac_impm.exe`。该测试使用小网格并校验一次独立的稀疏投影。正式算例检查脚本会核对全时程和媒体文件。
+- [NumPy](https://numpy.org/) 读取 Fortran 数据和求谱。[SciPy](https://scipy.org/) 用于邻域查找、预计算固定几何的稀疏分解和信号处理，其中 [SuperLU](https://portal.nersc.gov/project/sparse/superlu/) 经 SciPy 调用。Fortran 逐步组装右端并完成三角求解、传递与位置更新。[Pillow](https://python-pillow.org/) 绘图和编码 GIF。[imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 提供 [FFmpeg](https://ffmpeg.org/) 编解码 MP4。图中文字沿用项目的微软雅黑或 Noto Sans CJK。图 14 原图和作者算例代码均未作为计算输入。
+
+### 尺度和边界
+
+- 直径 D = 0.1 m，来流 U = 0.05 m/s，密度 1000 kg/m³，动力黏度 0.05 Pa·s，运动黏度 5×10⁻⁵ m²/s。计算使用 D、U 无量纲化，T = tU/D = t/2。通道 20D × 10D，圆心 (5.5D, 5D)，选 666 × 333 个正方形单元，h = 1/333 m，与论文给出的约 0.003 m 接近。初始每个完整单元布置 2×2 个等质量物质点，初始子格位置有每坐标不超过 0.02h 的固定种子扰动。不施加周期激励。
+- 主算例物理步长 0.001 s，参数 `--dt` 对应无量纲步长 0.0005。物质点和 MAC 面速度存到 t = 100 s，间隔 0.4 s，共 251 帧。随后继续计算至 t = 200 s，只记录探针和诊断信息。探针每 0.02 s 采样一次。为了比较时间离散，还可用下列命令。步长扩大十倍时相应放大单步 PIC 权重、缩短以步数计的补点间隔与采样间隔，使单位物理时间内的混合和采样尺度近似一致。该对照不能单独确定时间收敛阶。
+
+```powershell
+$other = 'results/mac_impm/ce14/step010'
+python -B src/mac_impm/ce14.py build/ce/mac_impm.exe $other --dt .005 --threads 6 --log-every 200 --sample-every 2 --split-every 10 --pic .01
+python -B src/mac_impm/ce_data.py $other
+python -B src/mac_impm/ce_plot.py $other --views sync speed vorticity
+python -B src/mac_impm/ce_report.py $other --pack
+python -B tests/check_ce14.py $other --views sync speed vorticity
+python -B src/mac_impm/ce_report.py $case --compare $other --pack
+python -B tests/check_ce14.py $case
+```
+
+- 圆柱静止，采用切割单元的零法向通量和沿壁面的切向速度约束。上下壁法向速度为零，切向速度作偶延拓。预测阶段入口三层取 (U,0)，出口三层对两分量零梯度外推。投影阶段保留入口法向速度，出口设零压力修正并允许流出速度调整。记录校正后的总流量误差。初态对来流做约束投影，入口持续加入物质点，出流点离开计算域。
+- `ce_operator.py` 根据开放面几何定义通量算子 B，在圆周上每约 1.35h 放置一个切向约束点。对同一位置附近的有效交错面速度做独立加权线性重建得到切向算子 J。采用约束投影的思路可参照 [Taira 与 Colonius (2007)](https://doi.org/10.1016/j.jcp.2007.03.005)。Q 由 B 和 J 按行拼接，W 是面开放比例，出口使用半个对偶单元，给定法向速度的面不参与修正。固定算子 Q W⁻¹ Qᵀ 只分解一次。每步以 Q u* 为右端求解乘子 λ，再做 u ← u* − W⁻¹ Qᵀλ。程序分别核对切割单元净流出和 J u。固体内的全干压力行使用零右端的单位行。
+- `ce_material.f90` 在两个交错速度格上分别用二次 B 样条传递质量和动量。黏性应力由物质点速度梯度计算，近壁采用流体侧拟合的延拓 E，虚拟点内力通过 Eᵀ 回传。P2G 和 G2P 动量传递只使用实际开放面，固体全覆盖面取静止速度。显式黏性更新的质量分母下限是 0.25 个初始点质量。主算例采用 99.9% FLIP 和 0.1% PIC。每 100 步检查完全开放的空单元，从附近有充分支持的单元分裂一个点，质量各半、速度和高度标签继承。输出补点数、质量收支和穿透保护次数。空格率由补点后的活动点统计，不能单独归功于位置插值。
+- `ce_transport.f90` 从原程序恢复的流函数出发，以 d 表示到圆周的法向距离，q=d/h。在 0≤q<2 内，沿切向拟合 uₜ = A q + B q²，积分得到 ψw = ψΓ − h(A q²/2 + B q³/3)。用 r=q/2 和 S=10r³−15r⁴+6r⁵ 对 ψw 与九点二次 B 样条流函数过渡。对整体取旋转梯度，包括 S 的空间导数与 A、B 的角向导数。每次 RK3 查询均使用同一公式。封闭的解析圆周满足常值流函数和零法向导数，离散面投影仍采用分段直线切割几何。若轨迹穿透，缩短该次位移并保留活动点。这里的约束投影、流函数修正和保守分裂是本项目为 MAC-IMPM 实现的具体方案，论文并未给出同一套细节。
+
+### 结果与频率统计
+
+- `points.bin` 顺序保存 (x/D, z/D, 入流或初始高度/D)，单精度，小端，每帧点数见 `frames.csv`。`mac.bin` 每帧依次存放 u/U 与 w/U，x 方向变化最快。`geometry.bin` 存放双精度开放比例。速度大小先用相对两面求中心速度，再求模并乘 U。涡量在 MAC 内顶点按环量计算，ω = ∂w/∂x − ∂u/∂z，逆时针为正。灰色近壁窄带表示四面模板不完整。速度色标按图 14 取 0–0.08 m/s，涡量以 ωD/U 表示。超出色标时仅在图上截色。
+- `media` 中的 `particles`、`close`、`speed`、`vorticity` 与 `sync` 分别为全域物质点、近尾流物质点、速度大小、涡量与三行同步视图。每个视图有 `movie.mp4`、`movie.gif` 和 `t000.png`、`t002.png`、`t020.png`、`t050.png`、`t100.png`。单场另存四时刻合图 `sequence.png`。MP4 以 15 帧/秒包含 251 帧和 1 秒末帧停留。GIF 每隔一帧抽样，并保留论文时刻。物质点颜色跟随初始或入流高度，分界为 4.65D、5D 和 5.35D。
+- 在圆心下游 1.5D、即 (7D, 5D) 处，通过二次 B 样条质量加权采样 G2P 后物质点携带的横向速度。由 `probes.csv` 的 w_mp 估计频率，用 w_curl 独立核对。默认使用后 100 s，即 50≤T<100，线性去趋势、加 Hann 窗，FFT 后在最大正频率附近进行对数谱三点插值。St=fD/U，未补零时 ΔSt=0.02，补零只细化取峰位置。另用轻度平滑后的同向过零周期与前后半窗复核。`analysis/strouhal.csv` 记录频率、周期、相对表 6 的偏差，`analysis/checks.json` 记录数值诊断，`media/frequency.png` 为可引用的时程和频谱。
+
+- 用浏览器直接打开算例目录下的 `index.html`，可在同一物理时刻切换流场、查看图 14 的四个快照、点击探针曲线定位动画。页面与 `media/`、`analysis/`、`frames.csv`、`probes.csv` 和 `case.json` 保持相对路径。`ce_report.py --pack` 还会生成演示素材包 `CE14-figures.zip`，包含同步 GIF 与 MP4、末帧及四时刻合图、频谱和表格。归档内不包含大型原始场和交互页面。用 `--compare` 时两次计算需具有相同的网格、物性、初始布点、补点时间间隔和测频区间。
+- `analysis/stages.csv` 在 6.1≤x/D≤14、3≤z/D≤7 的尾流区域计算速度大小与其中线镜像之差的均方根，并除以 U，记录在 `mirror_rms_over_U`。该量反映某个时刻的上下对称性，受脱涡相位影响。`analysis/comparison.csv` 对照主频、周期、各测法的 St 和相对文献值的偏差。

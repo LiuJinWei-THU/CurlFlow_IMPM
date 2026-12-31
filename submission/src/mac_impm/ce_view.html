@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圆柱绕流 · CE-MPM 图 14 · MAC-IMPM __METHOD__ 组</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{--ink:#17334c;--soft:#4e657b;--line:#d4e0e8;--teal:#006b71;--wash:#e7f3f3}
+body{margin:0;color:var(--ink);background:#f2f5f7;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1500px;padding:26px 40px;margin:auto}
+header,.actions,.row,nav,.files,.seek{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-top:4px solid var(--ink);padding:19px 0 22px;justify-content:space-between;gap:10px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,2.1vw,34px);line-height:1.38;letter-spacing:.02em}
+h2{font-size:20px;line-height:1.45}.eyebrow{color:var(--teal);font-weight:650;letter-spacing:.06em;font-size:13px;margin-bottom:4px}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+section{background:white;border:1px solid var(--line)}
+button,select{font:inherit;font-weight:600;color:var(--ink);border:1px solid var(--line);border-radius:5px;background:white;cursor:pointer;min-height:38px;padding:5px 15px}
+button:hover,select:hover{background:var(--wash)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #dc8733;outline-offset:3px}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+nav{gap:6px;padding:13px 18px;border-bottom:1px solid var(--line)}
+nav button{border-color:transparent;font-size:15px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(312px,26%);gap:18px}
+.player{min-width:0;display:flex;flex-direction:column}
+.stage{position:relative;aspect-ratio:16/9;width:100%;background:white;margin:auto}
+.stage video,.stage img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+.stage:fullscreen{background:white}
+#fault{padding:15px;color:#983e18;background:#fff0e1}
+.controls{border-top:1px solid var(--line);padding:15px 19px 16px}
+.seek{flex-wrap:nowrap}.seek input{flex:1;min-width:60px;accent-color:var(--teal);cursor:pointer}
+#play{color:white;background:var(--teal);min-width:88px;border-color:transparent}
+#clock{font-size:16px;min-width:70px;text-align:center;font-weight:700}
+#rate,.plain{font-size:14px;padding:5px 10px}
+.row{justify-content:space-between}
+.live{color:var(--soft);font-size:14px;gap:7px;padding-top:12px}
+.live b{color:var(--ink);margin-left:5px}
+aside{padding:23px 24px 21px;background:white;border:1px solid var(--line)}
+aside h2{font-size:17px}.number{display:block;font:600 46px/1.25 "Segoe UI",sans-serif;letter-spacing:-.03em;color:var(--teal);margin:5px 0}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0 0}
+dt,p,footer{color:var(--soft)}dd{font-weight:650;text-align:right;margin:0}
+.split{border-top:1px solid var(--line);padding-top:18px;margin-top:19px}
+.wave{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
+.wave svg{width:100%;display:block;margin:4px 0;cursor:crosshair}
+.wave p{font-size:13px}.wave b{font-weight:650;color:var(--teal)}
+.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+.actions button{padding:4px 0;font-size:14px}
+.actions button[aria-pressed=true]{background:var(--wash);border-color:var(--teal);color:var(--teal)}
+#hint{font-size:14px;line-height:1.8;min-height:3.6em}
+.files{gap:12px;font-weight:600;font-size:14px}
+#mediafiles{margin-top:10px}
+.proof{margin-top:18px;padding:24px;display:grid;gap:25px;grid-template-columns:minmax(0,1.55fr) minmax(340px,1fr);align-items:center}
+.proof img{width:100%;height:auto;display:block;border:1px solid var(--line)}
+.proof p,.notes p{margin:10px 0}
+.notes{padding:20px 25px;margin-top:18px}
+summary{font-weight:650;font-size:17px;cursor:pointer}
+table{margin:12px 0;width:100%;border-collapse:collapse}
+td,th{padding:7px 3px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}th{font-weight:600;color:var(--teal)}
+footer{padding:18px 0 8px;font-size:13px}
+@media(max-width:1120px){
+ main{padding:18px}.grid,.proof{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+ .split{padding:0 0 0 20px;margin:0;border-top:none;border-left:1px solid var(--line)}
+ .proof{gap:15px}.proof p{max-width:70em}
+}
+@media(max-width:640px){
+ body{font-size:14px}main{padding:10px}header{padding:12px 5px}nav{gap:5px;padding:8px}
+ nav button{font-size:13px;min-height:34px;padding:3px 7px}
+ aside{display:block;padding:17px}.split{padding:14px 0 0;margin:14px 0 0;border-top:1px solid var(--line);border-left:0}
+ .proof,.notes{padding:14px}.number{font-size:37px}.controls{padding:12px}.seek{gap:6px;flex-wrap:wrap}
+ #play{min-width:60px;padding:5px 10px}.seek input{flex-basis:calc(100% - 170px)}
+ .live{font-size:13px;gap:6px}.files{gap:14px}#hint{min-height:0}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow">MAC-IMPM　/　__LABEL__　/　Re = 100</div>
+<h1>圆柱绕流与卡门涡街</h1></div>
+<div>圆柱无滑移　·　上下壁自由滑移<br><span style="color:var(--soft)">__NX__ × __NY__ 个单元　·　Δt = __DT__ s</span></div>
+</header>
+
+<div class="grid">
+<section class="player" aria-label="动画和快照">
+<nav aria-label="选择流场">__NAV__</nav>
+<div class="stage" id="stage">
+<video id="movie" muted playsinline preload="metadata" src="media/sync/movie.mp4" aria-label="圆柱尾流随时间的演化"></video>
+<img id="still" alt="100 秒同步快照" src="media/sync/t100.png">
+</div>
+<p hidden id="fault">当前浏览器不能播放这段视频。可使用下方 GIF 或直接打开 MP4 文件。</p>
+<div class="controls">
+<div class="seek">
+<button id="play" type="button">播放</button>
+<input id="scrub" aria-label="选择动画帧" type="range" min="0" value="0">
+<output id="clock">100 s</output>
+<select id="rate" aria-label="播放倍速"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+<button id="full" class="plain" type="button">全屏</button>
+</div>
+<div class="row live">
+<span>活动物质点<b id="points"></b></span>
+<span>探针 w / U<b id="probe"></b></span>
+<span>无量纲时间 T<b id="dimensionless"></b></span>
+</div>
+</div>
+</section>
+
+<aside>
+<div>
+<h2>斯特劳哈尔数 &nbsp; St = fD / U</h2>
+<strong class="number">__ST__</strong>
+<dl>
+<dt>CE-MPM 论文表 6</dt><dd>__PAPER__</dd>
+<dt>相对偏差</dt><dd>__ERROR__</dd>
+<dt>脱涡频率</dt><dd>__FREQ__ Hz</dd>
+<dt>脱涡周期</dt><dd>__PERIOD__ s</dd>
+</dl>
+</div>
+<div class="split">
+<h2>图 14 的四个时刻</h2>
+<div class="actions">__ANCHORS__</div>
+<p id="hint">选择时刻查看快照，切换视图可对照同一时刻的不同物理量。</p>
+<div class="files" id="mediafiles">
+<a id="mp4" href="media/sync/movie.mp4">高清 MP4</a>
+<a id="gif" href="media/sync/movie.gif">GIF</a>
+<a id="png" href="media/sync/t100.png">快照 PNG</a>
+<a hidden id="sequence" href="media/speed/sequence.png">四时刻合图</a>
+</div>
+<div class="wave">
+<p class="row"><b>探针横向速度 w / U</b><span>点击定位</span></p>
+<svg id="wave" role="img" aria-label="动画时段内的探针速度，进度点对应当前画面" viewBox="0 0 288 102">
+<rect width="288" height="102" rx="2" fill="#f3f7fa"/>
+<path d="M 4 51 H 284 M 60 3 V 99 M 144 3 V 99" stroke="#bacbd7" fill="none"/>
+<polyline id="curve" fill="none" stroke="#1d578a" stroke-width="1.8" stroke-linejoin="round"/>
+<line id="cursor" y1="3" y2="99" stroke="#be481f" stroke-width="1.7"/>
+<circle id="marker" r="4" fill="#be481f" stroke="#fff" stroke-width="1"/>
+</svg>
+<p class="row"><span>0 s</span><span>50 s</span><span>100 s</span></p>
+</div>
+</div>
+</aside>
+</div>
+
+<section class="proof">
+<a href="media/frequency.png"><img src="media/frequency.png" alt="速度时程，功率谱主峰和论文值标记"></a>
+<div><div class="eyebrow">频率核验</div>
+<h2>如何确定脱涡周期</h2>
+<p>在圆心下游 1.5D 处采样 G2P 后物质点的横向速度。动画显示前 100 s，测频使用 __BEGIN__ 至 __END__ s 的探针记录。</p>
+<p>去除线性趋势并加 Hann 窗后，频谱主峰给出 St = __ST__。同向过零法覆盖 __COUNT__ 个完整周期，得到 __CROSS__。同一位置的__TRANSPORT__速度给出 __CURL__。</p>
+<p>统计区间前半段和后半段分别得到 __FIRST__ 和 __LAST__。原始频率间隔 ΔSt = __WIDTH__，补零与峰值插值可细化读数，不能延长观测时长。</p>
+__COMPARE__
+<div class="files"><a href="analysis/comparison.csv">工况对比</a><a href="analysis/strouhal.csv">测频结果</a><a href="probes.csv">探针时程</a><a href="analysis/spectrum.csv">频谱数据</a></div>
+</div>
+</section>
+<section class="notes">
+<details>
+<summary>图 14 四时刻的尾流对称性、算例参数与数值检查</summary>
+<table><thead><tr><th>时刻</th><th>活动点</th><th>最大速度 (m/s)</th><th>镜像速度大小差的均方根 / U</th></tr></thead>
+<tbody>__STAGES__</tbody></table>
+<p>在 6.1 ≤ x/D ≤ 14、3 ≤ z/D ≤ 7 的尾流区，将每个单元的速度大小与中线另一侧的镜像值相减。该差值的均方根越小，瞬时尾流越接近上下对称。此量由本项目计算，受脱涡相位影响。<a href="analysis/stages.csv">四时刻数据</a></p>
+<p>直径 D = 0.1 m，入口速度 U = 0.05 m/s，密度 1,000 kg/m³，动力黏度 0.05 Pa·s。通道尺寸为 20D × 10D，圆心位于 (5.5D, 5D)。出口在预测步采用速度零梯度，压力修正取零。初始点数为 __INIT__，使用微小的位置扰动，未施加周期激励。</p>
+<p>动量由二次 B 样条传递，G2P 的 PIC 占比为 __PIC__。圆柱壁的法向通量和切向速度共同受约束。__DESC__物质点通过三阶 RK 推进。到 100 s 累计通过质量守恒分裂补充 __NSPLIT__ 个物质点，解读分布时需考虑这一影响。</p>
+<p>采样时刻最大无量纲散度为 __DIV__，网格切向约束残差上限为 __SLIP__。在圆周 256 个位置复查推进速度，法向和切向速度绝对值的最大值除以 U 分别为 __MAXWN__、__MAXWT__。全程轨迹越界保护累计 __MAXGUARDS__ 次，同一点可能反复触发。速度取投影后的 MAC 面速度合成值，涡量按网格环量计算。靠壁灰色窄带为缺少完整差分模板的区域。</p>
+<div class="files"><a href="case.json">输入参数</a><a href="frames.csv">逐帧记录</a><a href="analysis/checks.json">数值检查</a><a href="analysis/coverage.csv">补点前后</a><a href="analysis/crossings.csv">同向过零时刻</a></div>
+</details>
+</section>
+<footer>参照 Feng 等，<a href="https://doi.org/10.1016/j.jcp.2026.115120">Journal of Computational Physics 563 (2026) 115120</a>，图 11、图 14 和表 6。页面展示本项目的 MAC-IMPM 计算结果。</footer>
+</main>
+<script>
+'use strict';
+const sim=__DATA__;
+const $=id=>document.getElementById(id);
+const views=[...document.querySelectorAll('[data-view]')], anchors=[...document.querySelectorAll('[data-time]')];
+const movie=$('movie'), still=$('still'), scrub=$('scrub'), play=$('play');
+const end=sim.frames-1;
+const notes={
+  sync:'从上到下分别为物质点、速度和涡量。同一列对应同一空间位置。',
+  particles:'颜色跟随初始或入流高度，便于观察上下两侧的物质点如何进入尾流。',
+  close:'近尾流放大图可查看局部的物质点间距和稀疏区域。',
+  speed:'速度大小 |v| 使用 0 至 0.08 m/s 的固定色标，便于按图 14 逐时观察。',
+  vorticity:'红色表示逆时针旋转，蓝色表示顺时针旋转。色标取无量纲涡量 ωD/U。'
+};
+let current='sync', index=end, waiting=false, running=false, epoch=0;
+scrub.max=String(end);
+const px=k=>4+k*280/end, scale=43/Math.max(.001,...sim.probe.map(Math.abs)), py=w=>51-w*scale;
+$('curve').setAttribute('points',sim.probe.map((w,k)=>px(k)+','+py(w)).join(' '));
+$('wave').onclick=e=>{
+  const rect=$('wave').getBoundingClientRect();
+  const k=Math.round(((e.clientX-rect.left)*288/rect.width-4)*end/280);
+  jump(Math.max(0,Math.min(end,k)));
+};
+const root=()=> 'media/'+current+'/';
+function update(k) {
+  index=Math.min(end,Math.max(0,Math.round(k)));
+  const t=Number((index*sim.step).toFixed(5));
+  scrub.value=String(index);
+  scrub.setAttribute('aria-valuetext',t+' 秒');
+  $('clock').textContent=t.toFixed(1)+' s';
+  $('points').textContent=sim.points[index].toLocaleString('en-US');
+  $('dimensionless').textContent=(t/2).toFixed(2);
+  $('probe').textContent=sim.probe[index].toFixed(4);
+  $('cursor').setAttribute('x1',px(index));
+  $('cursor').setAttribute('x2',px(index));
+  $('marker').setAttribute('cx',px(index));
+  $('marker').setAttribute('cy',py(sim.probe[index]));
+  for (const b of anchors) b.setAttribute('aria-pressed',String(Number(b.dataset.time)===t));
+  const exact=sim.anchors.includes(t);
+  $('png').hidden=!exact;
+  if (exact) {
+    $('png').href=root()+'t'+String(t).padStart(3,'0')+'.png';
+    $('png').textContent=t+' s 快照';
+  }
+  play.textContent=running?'暂停':index===end?'从头播放':'播放';
+  return exact;
+}
+function show() {
+  if (update(index) && !running) {
+    still.alt=views.find(b=>b.dataset.view===current).textContent+' '+(index*sim.step)+' 秒快照';
+    still.src=$('png').href;
+    still.hidden=false;
+  } else still.hidden=true;
+}
+function start() {
+  const previous=epoch;
+  movie.playbackRate=Number($('rate').value);
+  movie.play().catch(e=>{
+    if (epoch!==previous || e.name==='AbortError') return;
+    running=false;
+    $('fault').hidden=false;
+    show();
+  });
+}
+function align() {
+  if (movie.readyState<1) {waiting=true;return;}
+  waiting=false;
+  movie.currentTime=(index+.03)/sim.fps;
+  if (running) start();
+}
+function jump(k) {
+  running=false;
+  ++epoch;
+  movie.pause();
+  index=k;
+  show();
+  align();
+}
+function select(view, initial=false) {
+  if (view===current && !initial) return;
+  ++epoch;
+  current=view;
+  $('fault').hidden=true;
+  for (const button of views) button.setAttribute('aria-pressed',String(button.dataset.view===current));
+  $('hint').textContent=notes[current];
+  $('mp4').href=root()+'movie.mp4';
+  $('gif').href=root()+'movie.gif';
+  $('sequence').hidden=current==='sync';
+  if (current!=='sync') $('sequence').href=root()+'sequence.png';
+  show();
+  if (initial) return;
+  waiting=true;
+  movie.pause();
+  movie.src=$('mp4').href;
+  movie.load();
+}
+movie.addEventListener('loadedmetadata',()=>{if (waiting) align();});
+movie.addEventListener('ended',()=>jump(end));
+movie.addEventListener('error',()=>{running=false;$('fault').hidden=false;show();});
+function track(time) {
+  if (running && !waiting && !movie.seeking) update(Math.floor(time*sim.fps+.001));
+}
+if ('requestVideoFrameCallback' in movie) {
+  function frame(_,meta){track(meta.mediaTime);movie.requestVideoFrameCallback(frame);}
+  movie.requestVideoFrameCallback(frame);
+} else movie.addEventListener('timeupdate',()=>track(movie.currentTime));
+play.onclick=()=>{
+  if (running) {jump(index);return;}
+  if (index===end) index=0;
+  running=true;
+  show();
+  align();
+};
+scrub.oninput=()=>jump(Number(scrub.value));
+$('rate').onchange=()=>{movie.playbackRate=Number($('rate').value);};
+for (const button of anchors) button.onclick=()=>jump(Math.round(Number(button.dataset.time)/sim.step));
+for (const button of views) button.onclick=()=>select(button.dataset.view);
+$('full').hidden=!document.fullscreenEnabled;
+$('full').onclick=()=>$('stage').requestFullscreen();
+$('stage').onclick=()=>play.click();
+select('sync', true);
+</script>
+</body>
+</html>
