@@ -674,3 +674,17 @@ python -B tests/test_viscosity.py results/mac_impm/fig19 results/mac_impm/viscos
 - `visc_fields.py` 读取投影后的 MAC 面速度，横轴 x 向右，纵轴 z 向上。完整单元相对两面的均值得到中心速度。内顶点以相邻四面计算标量涡量 ω = ∂w/∂x − ∂u/∂z，逆时针为正。四面未完全开放的模板不参与统计。保留的网格值为 u/U、w/U、ωD/U。Δu 和 Δw 用同一时刻的有黏结果减去无显式黏性结果，矢量差的大小为 hypot(Δu, Δw)。均方根在全部选定时刻和空间采样点上等权计算。
 - `tables/fields.npz` 存放色标限幅前的场及坐标，维度按时间、z、x 排列，掩膜为 NaN。summary.csv、history.csv 记录分组及逐帧结果，pairs.csv、differences.csv 记录配对统计和差值历程。尾流 1≤x/H<3 共 800 个中心、760 个内顶点，远尾流为 1.5≤x/H<3。主统计保留全部 361 个时间点。pairs.csv 另给出移除各组全域矢量差峰值所在帧后的敏感性指标。尾流空格率只度量活动物质点覆盖。实际无滑移圆柱的边界层与脱涡不在本实验的验证范围内。
 - 有黏组圆柱直径雷诺数为 1000。自由滑移圆柱约束法向通流，碰撞判据与点的固定规则沿用原实验。固定触壁点退出后续质量、动量传递。ν=0 不改变这个规则。
+
+### 对照动画、云图与离线读图页
+
+```powershell
+python -B src/mac_impm/visc_render.py results/mac_impm/fig19 results/mac_impm/viscosity
+python -B src/mac_impm/visc_profile.py results/mac_impm/viscosity
+python -B tests/test_visc_media.py results/mac_impm/fig19 results/mac_impm/viscosity
+python -B src/mac_impm/visc_index.py results/mac_impm/viscosity
+```
+
+- `visc_render.py` 使用 [Pillow](https://python-pillow.org/) 绘图和编码 GIF，使用 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 提供的 FFmpeg 编解码视频，沿用前述中文字体。可用 `--views particles velocity vorticity difference` 选择其中的视图，或用 `--still-only` 仅输出快照。输出时刻 tU/H 为 0、3、4.425、6 和 9。水平速度和涡量采用统一色标，速度差图左列是有符号水平分量差，右列是矢量差的模。显示范围外的值只在图上截色。斜纹处缺少完整模板，紫色格子标出 u<0。
+- 每个视图含 1920×1080 的 comparison.mp4 和 1280×720 的 compact.mp4，均含全部 361 帧和 30 帧末帧停留。1120×630 的 comparison.gif 每四帧抽取一次，并保留 tU/H=4.425，共 92 帧。测试逐张核对静态图，解码 GIF 和两个 MP4，并比对关键时刻、帧数与时长。
+- `visc_profile.py` 对末帧 1.5≤x/H<3 的 30 列速度逐行求平均。原网格上 20 个高度的水平速度及配对差值存入 `tables/profile.csv`，剖面图为 `velocity/profile.png`。浅色带标出 0.35≤z/H<0.55 内的四行，供解读局部减速和流量守恒。
+- `visc_index.py` 从 CSV 和同目录的 `visc_view.html` 模板生成 `results/mac_impm/viscosity/index.html`。用浏览器打开可切换场量、定位帧、查看时程与面质量诊断。保留四个媒体子目录和 tables 的相对位置。页面针对本次 60×20 网格和第 885 步的局部峰值，数值取自实测表。

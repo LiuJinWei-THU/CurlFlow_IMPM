@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自由滑移圆柱绕流 · 黏性对照</title>
+<style>
+:root{--navy:#112f4a;--text:#234059;--muted:#536c80;--line:#d3dfe7;--blue:#076d77;--ochre:#b45120}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f9;color:var(--text);font:16px/1.6 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+ font-variant-numeric:tabular-nums}
+main{max-width:1580px;width:96%;padding:24px 16px 50px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(21px,2vw,33px);font-weight:700;color:var(--navy);line-height:1.3}
+h2{color:var(--navy);font-size:20px}
+h3{color:var(--navy);font-size:17px}
+p{margin:8px 0 14px}
+a{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+a:hover{color:var(--navy)}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+header span{letter-spacing:.05em;font-size:13px;color:var(--muted)}
+nav{display:flex;gap:5px;flex-wrap:wrap;border-bottom:2px solid var(--navy);margin-bottom:14px}
+button{color:var(--text);background:white;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:4px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #e7a53a}
+button[aria-pressed=true],#play{background:var(--navy);color:white;border-color:var(--navy)}
+nav button{font-size:17px;border:0;background:transparent;border-radius:5px 5px 0 0;padding:8px 25px;font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 325px;gap:18px;align-items:start}
+.viewer,.side,.note{background:#fff;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.screen{position:relative;aspect-ratio:16/9;background:white;cursor:pointer}
+video,.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.screen img{pointer-events:none}
+.controls{border-top:1px solid var(--line);padding:12px 16px}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.row+.row{margin-top:12px}
+input[type=range]{min-width:84px;flex:1;accent-color:var(--blue);cursor:pointer}
+#time{color:var(--navy);font-size:14px;min-width:103px;text-align:right}
+.side{padding:18px;display:flex;flex-direction:column;gap:12px}
+.sm,.side p{font-size:14px;color:var(--muted)}
+.side p{margin-bottom:0}
+.rule{padding-top:13px;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid #edf1f4}
+th{color:var(--muted);font-size:13px;font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td:first-child{color:var(--navy);font-weight:bold}
+.links{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px}
+#alert{color:var(--ochre);line-height:1.55}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+.note{padding:19px 23px}
+.note p{font-size:15px}
+#graph{display:block;width:100%;height:auto}
+#tip{margin-top:8px;font-size:14px}
+details{margin-top:18px}
+summary{color:var(--navy);font-size:17px;font-weight:bold;cursor:pointer}
+.mono{font-family:Consolas,monospace}
+.jump{color:var(--ochre)}
+#status{padding:10px;background:#fff8ed;color:var(--ochre)}
+#openStill{margin-left:auto}
+@media(max-width:1060px){.grid{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.rule{border:0;padding:0}}
+@media(max-width:740px){main{padding:14px 0;width:97%}nav button{font-size:14px;padding:7px 9px}.side,.grid2{grid-template-columns:1fr}.controls,.note,.side{padding:10px}
+ button{font-size:13px;padding:4px 8px}#openStill{margin-left:0}.row{gap:5px}h2{font-size:17px}}
+@media print{nav,.controls,video,.links,summary{display:none}main{width:100%;padding:0}.grid{grid-template-columns:1fr}.side{display:none}.note{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>自由滑移圆柱绕流 · 黏性对照</h1><span>MAC-IMPM　/　60 × 20　/　361 个输出时刻</span></header>
+<nav aria-label="场量" id="tabs">
+<button data-view="particles" aria-pressed="true">物质点</button>
+<button data-view="velocity">水平速度</button>
+<button data-view="vorticity">涡量</button>
+<button data-view="difference">速度差</button>
+</nav>
+<div class="grid">
+<section class="viewer">
+<div class="screen" id="screen" title="单击播放或暂停">
+<video id="video" muted playsinline preload="auto" aria-label="同一时刻四组对照动画"></video>
+<img id="still" src="particles/final.png" alt="当前视图静态快照">
+</div>
+<div id="status" hidden>视频无法播放。可以切换快照，或使用右侧的 GIF 和 MP4 链接。</div>
+<div class="controls">
+<div class="row">
+<button id="play">播放</button>
+<button id="back" aria-label="上一帧">−1 帧</button>
+<button id="next" aria-label="下一帧">+1 帧</button>
+<input type="range" min="0" max="360" value="360" step="1" id="seek" aria-label="选择输出时刻">
+<output id="time">tU/H = 9.000</output>
+</div>
+<div class="row" id="stops"><span class="sm">快照</span>
+<button data-frame="0">0</button><button data-frame="120">3</button>
+<button class="jump" data-frame="177">4.425 · 检查</button>
+<button data-frame="240">6</button><button data-frame="360">9</button>
+<a id="openStill" href="particles/final.png" target="_blank">查看原图</a>
+</div>
+</div></section>
+<aside class="side">
+<section><h2 id="heading">物质点如何分布</h2><p id="explain"></p></section>
+<section class="rule">
+<h3 id="stat"></h3>
+<table><thead><tr><th>组别</th><th id="col0">无显式黏性</th><th id="col1">有黏</th></tr></thead>
+<tbody><tr><td>C</td><td id="c0"></td><td id="c1"></td></tr>
+<tr><td>D</td><td id="d0"></td><td id="d1"></td></tr></tbody></table>
+<p id="alert" hidden>第 178 帧的 D 组局部极值伴随极小网格面质量，应结合下方诊断解读。</p>
+</section>
+<section class="rule"><h3>位置推进</h3>
+<p>C　完整 Curl-Flow，含式（13）修正<br>D　直接对两个面速度分量分别做二次 B 样条插值。</p>
+</section>
+<section class="rule"><h3>当前视图文件</h3>
+<div class="links"><a id="hd" href="particles/comparison.mp4">高清 MP4</a>
+<a id="small" href="particles/compact.mp4">压缩 MP4</a>
+<a id="gif" href="particles/comparison.gif">GIF</a></div>
+<p class="sm">切换视图时保留当前时刻。拖动滑块或用方向键逐帧对照。</p>
+<p><a href="velocity/profile.png" target="_blank">末帧远尾流速度剖面</a>　<a href="tables/profile.csv">剖面数据</a></p>
+</section>
+</aside></div>
+<div class="grid2">
+<section class="note">
+<h2>有黏与无显式黏性的尾流速度差</h2>
+<p>实线表示每帧 800 个尾流单元内速度矢量差的均方根，占来流速度 U 的百分比。单击曲线区域可跳到该时刻。</p>
+<svg id="graph" viewBox="0 0 660 223" aria-label="尾流速度矢量差随时间变化" role="img"></svg>
+<p id="tip"></p>
+</section>
+<section class="note">
+<h2>如何解读结果</h2>
+<p><b>物质点覆盖。</b>开启黏性后，C 组累计触壁从 __C0__ 变为 __C1__，D 组从 __D0__ 变为 __D1__。D 组在两种黏度下都出现物质点稀疏带。局部缺少物质点并不能证明流体形成了空腔。</p>
+<p><b>流场。</b>远尾流的无量纲涡量均方根在 C 组从 __F0__ 变为 __F1__，D 组从 __F2__ 变为 __F3__。C 组每帧最多有 __NEG__ 个尾流单元水平速度为负，未见持续的大范围回流。</p>
+<p><b>数值诊断。</b>在 <button class="jump" id="event">tU/H = 4.425</button>，有黏 D 组圆柱后方的面质量为单个物质点质量的 __MASS__ × 10⁻¹⁰，显式黏性速度增量达 __INC__U。该帧计入统计。单独去掉这帧后，D 组尾流速度差从 __DRMS__% 变为 __EXC__%。</p>
+<div class="row"><span class="sm">D 有黏全域 |ωD/U| 峰值</span>
+<button data-check="176">4.400 · __LEFT__</button>
+<button data-check="177" class="jump">4.425 · __MID__</button>
+<button data-check="178">4.450 · __RIGHT__</button></div>
+</section>
+</div>
+<details class="note"><summary>为什么局部减速，全断面平均速度仍为 U？</summary>
+<p>进出口水平速度相同，圆柱与上下壁无通量。对尾流中任一完整竖直截面，上下各行的水平流量求和仍为 UH。末帧的速度差图中心呈蓝色，剖面上浅色带内的水平速度有所降低，靠近两壁处的速度相应增加。图上每个点取同一高度处 30 个单元中心速度的平均。</p>
+<a href="velocity/profile.png" target="_blank"><img loading="lazy" style="width:100%;height:auto" src="velocity/profile.png" alt="末帧远尾流的 C、D 两组速度剖面及有黏减无黏之差"></a>
+</details>
+<details class="note"><summary>计算条件、读图说明与原始数据</summary>
+<p>通道长 3H，圆心 (0.63H, 0.42H)，直径 0.60H。H = U = ρ = 1。圆柱与上下壁允许滑移，左右两端规定水平速度为 U。步长 0.005，每 5 步输出一次。固定触壁点退出后续 P2G。两组各自独立计算，仅将运动黏度从 0 改为 0.0006。两种黏度下都保留 3% PIC + 97% FLIP 的数值耗散。</p>
+<p>水平速度在完整单元中心取左右面均值。涡量在内顶点用四个面速度计算，ω = ∂w/∂x − ∂u/∂z，逆时针为正。灰色斜纹表示缺少完全开放的离散模板。云图在有效区域作双线性显示，色标固定，超范围值按端点颜色显示。尾流为 1 ≤ x/H &lt; 3，远尾流为 1.5 ≤ x/H &lt; 3。速度差图的左右列分别是有符号水平速度差和非负速度矢量差的大小。</p>
+<div class="links"><a href="tables/summary.csv">四组统计</a><a href="tables/pairs.csv">配对统计</a><a href="tables/history.csv">逐帧统计</a><a href="tables/differences.csv">差值历程</a><a href="tables/probe_D_visc.csv">D 组面质量核验</a><a href="tables/fields.npz">未限幅数值场</a></div>
+</details>
+</main>
+<script>
+const data = __DATA__;
+const $ = id => document.getElementById(id);
+const v=$('video'), still=$('still'), seek=$('seek');
+const snaps={0:'initial',120:'t3',177:'t4_425',240:'t6',360:'final'};
+const texts={
+particles:['物质点如何分布','蓝绿两色标识入流批次。红点表示与圆柱接触后固定的物质点。上下看输运方法，左右看黏性。','累计触壁数'],
+velocity:['圆柱后方有回流吗？','颜色表示 u/U，紫色标出 u < 0 的格子。虚线右侧为统计区域，取至出口。少量负速格不足以判定存在稳定回流区。','尾流最小 u/U'],
+vorticity:['涡量在哪里变化？','橙红表示逆时针，蓝色表示顺时针。涡量显示范围为 ±6，下方统计采用未限幅数据。无显式黏性时也可能存在数值涡量。','尾流涡量均方根'],
+difference:['黏性改变了哪些位置？','左列为有黏减无显式黏性的水平速度差，橙色为正、蓝色为负。右列为速度矢量差的大小，数值越高颜色越深。','尾流均方根 / U']};
+let view='particles', k=360, playing=false, token=0;
+const graph=$('graph'), xx=i=>48+i*1.64, yy=val=>187-1650*val;
+let svg='';
+for(let t=0;t<=10;t+=2)svg+='<path d="M48 '+yy(t/100)+'h590.4" stroke="#d9e3ea"/><text x="38" y="'+(yy(t/100)+5)+'" font-size="14" text-anchor="end" fill="#526779">'+t+'%</text>';
+for(let t=0;t<=9;t++)svg+='<text text-anchor="middle" x="'+xx(t*40)+'" y="211" fill="#526779" font-size="14">'+t+'</text>';
+for(const row of [0,1]){
+ let values=data.difference[row*2+1];
+ svg+='<polyline points="'+values.map((val,i)=>xx(i)+','+yy(val)).join(' ')+'" fill="none" stroke="'+(row?'#b45120':'#076d77')+'" stroke-width="2.1"/>';
+}
+graph.innerHTML=svg+'<line id="cursor" x1="48" x2="48" y1="20" y2="188" stroke="#152c46" stroke-dasharray="3 3"/><text x="52" y="15" font-size="14" fill="#076d77">C　总体 __CRMS__%</text><text x="235" y="15" font-size="14" fill="#b45120">D　总体 __DRMS__%</text><text x="634" y="15" font-size="14" text-anchor="end" fill="#36495c">tU/H</text>';
+graph.style.cursor='pointer';
+graph.onclick=e=>jump(Math.round(((e.clientX-graph.getBoundingClientRect().left)/graph.getBoundingClientRect().width*660-48)/1.64));
+function show(i){
+ k=Math.max(0,Math.min(360,i)); seek.value=k;
+ $('time').textContent='tU/H = '+(k/40).toFixed(3);
+ $('alert').hidden=k!==177;
+ $('cursor').setAttribute('x1',xx(k));$('cursor').setAttribute('x2',xx(k));
+ $('tip').textContent='当前时刻　C  '+(100*data.difference[1][k]).toFixed(2)+'%　　D  '+(100*data.difference[3][k]).toFixed(2)+'%';
+ ['c0','c1','d0','d1'].forEach((id,j)=>{
+   let n=data[view][j][k];
+   $(id).textContent=view==='particles'?n.toLocaleString('zh-CN'):n.toFixed(view==='vorticity'?3:4);
+ });
+ document.querySelectorAll('[data-frame]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.frame===k));
+ const path=snaps[k]?view+'/'+snaps[k]+'.png':null;
+ $('openStill').hidden=!path;
+ if(path) $('openStill').href=path;
+ still.hidden=playing||!path;
+ if(!still.hidden && still.getAttribute('src')!==path) still.src=path;
+}
+function pause(){playing=false;v.pause();$('play').textContent='播放';}
+function jump(i){
+ pause();show(i);
+ if(v.readyState>0)v.currentTime=(k+.2)/30;
+}
+function tick(){
+ if(!playing)return;
+ const n=Math.min(360,Math.floor(v.currentTime*30+.001));
+ if(k!==n)show(n);
+ if(n===360){pause();show(360);return}
+ requestAnimationFrame(tick);
+}
+async function play(){
+ const id=token;
+ if(k>=360)jump(0);
+ if(!v.readyState){v.onloadedmetadata=()=>{if(id===token)play()};return;}
+ v.currentTime=(k+.2)/30;playing=true;still.hidden=true;$('play').textContent='暂停';
+ try{await v.play();if(token===id)requestAnimationFrame(tick)}
+ catch(e){if(token===id && e.name!=='AbortError'){pause();$('status').hidden=false;show(k)}}
+}
+function select(id){
+ const resume=playing;pause();view=id;token++;
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));
+ const text=texts[view];['heading','explain','stat'].forEach((id,j)=>$(id).textContent=text[j]);
+ $('col0').textContent=view==='difference'?'Δu':'无显式黏性';$('col1').textContent=view==='difference'?'|Δv|':'有黏';
+ $('hd').href=view+'/comparison.mp4';$('small').href=view+'/compact.mp4';$('gif').href=view+'/comparison.gif';
+ $('status').hidden=true;
+ v.onloadedmetadata=()=>{v.currentTime=(k+.2)/30;if(resume)play()};
+ v.src=$('small').href;show(k);
+}
+v.onerror=()=>{$('status').hidden=false;pause();show(k)};
+$('screen').onclick=$('play').onclick=()=>playing?jump(k):play();
+seek.oninput=()=>jump(+seek.value);$('back').onclick=()=>jump(k-1);$('next').onclick=()=>jump(k+1);
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>select(b.dataset.view));
+document.querySelectorAll('[data-frame]').forEach(b=>b.onclick=()=>jump(+b.dataset.frame));
+function focusPeak(i){pause();if(view!=='vorticity')select('vorticity');jump(i);$('tabs').scrollIntoView({behavior:'smooth'})}
+$('event').onclick=()=>focusPeak(177);
+document.querySelectorAll('[data-check]').forEach(b=>b.onclick=()=>focusPeak(+b.dataset.check));
+document.onkeydown=e=>{
+ if(e.target===seek||e.target.tagName==='BUTTON'||e.target.tagName==='A')return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(k+(e.key==='ArrowRight'?1:-1))}
+ if(e.key===' '){e.preventDefault();$('play').click()}
+};
+select('particles');
+</script>
+</body></html>
